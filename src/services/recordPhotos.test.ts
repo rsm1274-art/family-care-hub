@@ -35,6 +35,7 @@ describe('record photos', () => {
 
     forgetPhotos(); // lock
     const loaded = await attachPhotos(stored);
+    loaded.adopt();
     expect(loaded.medications[0].labelPhotoData).toBe('PHOTO-A');
     expect(loaded.documents[0].frontPhotoData).toBe('PHOTO-B');
     expect(loaded.unavailable).toBe(0);
@@ -49,6 +50,7 @@ describe('record photos', () => {
     expect(one.photoIds).toEqual(two.photoIds);
     forgetPhotos();
     const loaded = await attachPhotos(one);
+    loaded.adopt();
     expect((await save(loaded.medications)).photoIds).toEqual(one.photoIds);
   });
 
@@ -68,6 +70,7 @@ describe('record photos', () => {
     await putPhotos({ [first]: '{"v":2,"iv":"AAAAAAAAAAAAAAAA","data":"AAAAAAAAAAAAAAAAAAAAAAAAAAAA"}' });
 
     const loaded = await attachPhotos(stored);
+    loaded.adopt();
     expect(loaded.unavailable).toBe(1);
     expect(loaded.medications[0]).toMatchObject({ name: 'a', labelPhotoId: first });
     expect(loaded.medications[1].labelPhotoData).toBe('B');
@@ -85,6 +88,7 @@ describe('record photos', () => {
     vi.unstubAllGlobals();
 
     const loaded = await attachPhotos(stored);
+    loaded.adopt();
     expect(loaded.hasInline).toBe(true);
     expect((await save(loaded.medications)).medications[0].labelPhotoData).toBeUndefined();
   });

@@ -46,10 +46,11 @@ export const InviteCodeModal: React.FC<InviteCodeModalProps> = ({ code, onClose 
         </button>
       </div>
 
-      <p className="mb-4 text-xs text-mutedText">
-        On their device: connect the same Drive folder (share it from your Drive first, if you
-        haven't), then choose "Joining a caregiver who already set this up?" and enter this code.
-      </p>
+      <ol className="mb-4 list-decimal space-y-1 pl-5 text-xs text-mutedText">
+        <li>In Google Drive, share the "Family Care Hub Data" folder with them as an Editor.</li>
+        <li>On their device, on the first screen, they tap "Join another caregiver".</li>
+        <li>They select both files, then enter this code.</li>
+      </ol>
 
       <button onClick={onClose} className="w-full rounded bg-accent py-2 font-bold text-white">
         Done

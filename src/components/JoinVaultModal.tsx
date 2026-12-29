@@ -1,11 +1,12 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Cloud, Loader2, X } from 'lucide-react';
+import { drive, FILE_NAMES } from '../services/sync/googleDrive';
 import { useBackLayer } from '../useBackLayer';
 
 interface JoinVaultModalProps {
-  cloudConnected: boolean;
-  cloudSyncing: boolean;
-  onConnectGoogleDrive: () => Promise<void>;
+  busy: boolean;
+  /** Signs in and opens Google's file picker. Returns an error message, or null. */
+  onChooseFiles: () => Promise<string | null>;
   /** Returns an error message, or null on success. */
   onJoin: (code: string, pin: string) => Promise<string | null>;
   onCancel: () => void;
@@ -13,14 +14,11 @@ interface JoinVaultModalProps {
 
 /**
  * Lets a caregiver on a fresh device join a vault another caregiver already
- * created, instead of creating a brand new (and un-shareable) one. Requires
- * the same Drive folder to already be shared with this Google account --
- * that part happens in Drive itself, outside this app.
+ * created, instead of creating a separate one that could never be merged.
  */
 export const JoinVaultModal: React.FC<JoinVaultModalProps> = ({
-  cloudConnected,
-  cloudSyncing,
-  onConnectGoogleDrive,
+  busy,
+  onChooseFiles,
   onJoin,
   onCancel,
 }) => {
@@ -28,8 +26,19 @@ export const JoinVaultModal: React.FC<JoinVaultModalProps> = ({
   const [code, setCode] = useState('');
   const [pin, setPin] = useState('');
   const [confirmPin, setConfirmPin] = useState('');
+  const [filesChosen, setFilesChosen] = useState(false);
   const [error, setError] = useState('');
   const [joining, setJoining] = useState(false);
+
+  // Loaded ahead of the tap: browsers block a sign-in window that opens late.
+  useEffect(() => drive.preload(), []);
+
+  const handleChoose = async () => {
+    setError('');
+    const failure = await onChooseFiles();
+    if (failure) setError(failure);
+    else setFilesChosen(true);
+  };
 
   const handleJoin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -57,25 +66,27 @@ export const JoinVaultModal: React.FC<JoinVaultModalProps> = ({
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-6">
       <div className="w-full max-w-sm rounded-lg border border-borderColor bg-surface p-6">
         <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-lg font-semibold text-mainText">Join a Shared Vault</h2>
+          <h2 className="text-lg font-semibold text-mainText">Join Another Caregiver</h2>
           <button onClick={onCancel} className="text-mutedText hover:text-mainText" aria-label="Close">
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        {!cloudConnected ? (
+        {!filesChosen ? (
           <>
-            <p className="mb-4 text-sm text-mutedText">
-              First, connect the same Google Drive account the inviting caregiver shared their
-              "Family Care Hub Data" folder with.
-            </p>
+            <ol className="mb-4 list-decimal space-y-2 pl-5 text-sm text-mutedText">
+              <li>Ask the other caregiver to share their "Family Care Hub Data" folder with you in Google Drive, as an <strong>Editor</strong>.</li>
+              <li>Tap the button below and sign in to Google.</li>
+              <li>Select <strong>both</strong> files: {FILE_NAMES.records} and {FILE_NAMES.photos}.</li>
+            </ol>
+            {error && <p role="alert" className="mb-3 text-sm text-danger">{error}</p>}
             <button
-              onClick={() => void onConnectGoogleDrive()}
-              disabled={cloudSyncing}
+              onClick={() => void handleChoose()}
+              disabled={busy}
               className="flex w-full items-center justify-center gap-2 rounded bg-accent py-2 font-bold text-white disabled:opacity-60"
             >
-              {cloudSyncing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Cloud className="w-4 h-4" />}
-              {cloudSyncing ? 'Connecting…' : 'Connect Google Drive'}
+              {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Cloud className="w-4 h-4" />}
+              Choose the Shared Files
             </button>
           </>
         ) : (
@@ -85,8 +96,9 @@ export const JoinVaultModal: React.FC<JoinVaultModalProps> = ({
               6-digit PIN for this device.
             </p>
             <div>
-              <label className="mb-1 block text-sm text-mutedText">Invite code</label>
+              <label htmlFor="join-code" className="mb-1 block text-sm text-mutedText">Invite code</label>
               <input
+                id="join-code"
                 type="text"
                 required
                 autoFocus
@@ -97,8 +109,9 @@ export const JoinVaultModal: React.FC<JoinVaultModalProps> = ({
               />
             </div>
             <div>
-              <label className="mb-1 block text-sm text-mutedText">Choose a 6-digit PIN</label>
+              <label htmlFor="join-pin" className="mb-1 block text-sm text-mutedText">Choose a 6-digit PIN</label>
               <input
+                id="join-pin"
                 type="password"
                 inputMode="numeric"
                 maxLength={6}
@@ -109,8 +122,9 @@ export const JoinVaultModal: React.FC<JoinVaultModalProps> = ({
               />
             </div>
             <div>
-              <label className="mb-1 block text-sm text-mutedText">Confirm PIN</label>
+              <label htmlFor="join-confirm" className="mb-1 block text-sm text-mutedText">Confirm PIN</label>
               <input
+                id="join-confirm"
                 type="password"
                 inputMode="numeric"
                 maxLength={6}
@@ -125,11 +139,11 @@ export const JoinVaultModal: React.FC<JoinVaultModalProps> = ({
 
             <button
               type="submit"
-              disabled={joining}
+              disabled={joining || busy}
               className="flex w-full items-center justify-center gap-2 rounded bg-accent py-2 font-bold text-white disabled:opacity-60"
             >
               {joining ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
-              {joining ? 'Joining…' : 'Join Vault'}
+              {joining ? 'Joining…' : 'Join'}
             </button>
           </form>
         )}

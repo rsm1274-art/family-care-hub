@@ -17,13 +17,13 @@ const contentSecurityPolicy = (cloudSync: boolean): Plugin => {
   const google = (hosts: string) => (cloudSync ? ` ${hosts}` : '');
   const policy = [
     "default-src 'self'",
-    `script-src 'self'${google('https://accounts.google.com')}`,
+    `script-src 'self'${google('https://accounts.google.com https://apis.google.com')}`,
     // React inline styles and Google's sign-in popup both need this.
     `style-src 'self' 'unsafe-inline'${google('https://accounts.google.com')}`,
     "img-src 'self' data: blob:",
     "media-src 'self' blob:",
     `connect-src 'self'${google('https://accounts.google.com https://www.googleapis.com')}`,
-    `frame-src ${cloudSync ? 'https://accounts.google.com' : "'none'"}`,
+    `frame-src ${cloudSync ? 'https://accounts.google.com https://docs.google.com' : "'none'"}`,
     "object-src 'none'",
     "base-uri 'none'",
     "form-action 'self'",
@@ -93,7 +93,7 @@ export default defineConfig(({ mode }) => {
     plugins: [
       react(),
       tailwindcss(),
-      contentSecurityPolicy(Boolean(env.VITE_GOOGLE_CLIENT_ID)),
+      contentSecurityPolicy(Boolean(env.VITE_GOOGLE_CLIENT_ID && env.VITE_GOOGLE_API_KEY)),
       serviceWorkerPrecache(),
     ],
     define: { __APP_VERSION__: JSON.stringify(pkg.version) },
