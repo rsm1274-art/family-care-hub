@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { ShieldCheck, Copy, Download } from 'lucide-react';
+import { useBackLayer } from '../useBackLayer';
 
 interface RecoveryCodeModalProps {
   code: string;
@@ -12,6 +13,8 @@ interface RecoveryCodeModalProps {
  * account, losing this code alongside the PIN means the records are gone.
  */
 export const RecoveryCodeModal: React.FC<RecoveryCodeModalProps> = ({ code, onConfirmed }) => {
+  // Shown once, so a stray Back press must not dismiss it.
+  useBackLayer(() => {});
   const [saved, setSaved] = useState(false);
 
   const handleDownload = () => {

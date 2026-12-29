@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useRef } from 'react';
 import { X } from 'lucide-react';
+import { useBackLayer } from '../useBackLayer';
 
 interface ModalProps {
   title: string;
@@ -8,6 +9,7 @@ interface ModalProps {
 }
 
 export const Modal: React.FC<ModalProps> = ({ title, onClose, children }) => {
+  useBackLayer(onClose);
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
 

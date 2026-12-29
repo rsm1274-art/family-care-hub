@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Cloud, Loader2, X } from 'lucide-react';
+import { useBackLayer } from '../useBackLayer';
 
 interface JoinVaultModalProps {
   cloudConnected: boolean;
@@ -23,6 +24,7 @@ export const JoinVaultModal: React.FC<JoinVaultModalProps> = ({
   onJoin,
   onCancel,
 }) => {
+  useBackLayer(onCancel);
   const [code, setCode] = useState('');
   const [pin, setPin] = useState('');
   const [confirmPin, setConfirmPin] = useState('');
