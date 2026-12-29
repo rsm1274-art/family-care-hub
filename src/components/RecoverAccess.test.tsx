@@ -15,14 +15,14 @@ describe('RecoverAccess', () => {
   afterEach(cleanup);
 
   it('rejects a malformed code without attempting an unlock', () => {
-    render(<RecoverAccess onRecovered={() => {}} onCancel={() => {}} />);
+    render(<RecoverAccess onRecovered={() => {}} onErase={() => {}} onCancel={() => {}} />);
     fireEvent.change(screen.getByLabelText(/recovery code/i), { target: { value: 'nope' } });
     fireEvent.click(screen.getByRole('button', { name: /continue/i }));
     expect(screen.getByText(/doesn't look like a valid/i)).toBeTruthy();
   });
 
   it('rejects a well-formed but wrong code', async () => {
-    render(<RecoverAccess onRecovered={() => {}} onCancel={() => {}} />);
+    render(<RecoverAccess onRecovered={() => {}} onErase={() => {}} onCancel={() => {}} />);
     fireEvent.change(screen.getByLabelText(/recovery code/i), {
       target: { value: 'ABCD-EFGH-JKMN-PQRS-TVWX-YZ01-2345-6789' },
     });
@@ -34,7 +34,7 @@ describe('RecoverAccess', () => {
 
   it('recovers, sets a new PIN, and issues a fresh code', async () => {
     const onRecovered = vi.fn();
-    render(<RecoverAccess onRecovered={onRecovered} onCancel={() => {}} />);
+    render(<RecoverAccess onRecovered={onRecovered} onErase={() => {}} onCancel={() => {}} />);
 
     fireEvent.change(screen.getByLabelText(/recovery code/i), { target: { value: code } });
     fireEvent.click(screen.getByRole('button', { name: /continue/i }));

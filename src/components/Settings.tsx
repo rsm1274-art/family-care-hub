@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import type { SettingsState } from '../types';
+import { SecuritySettings } from './SecuritySettings';
 import { Moon, Sun, Type, FileText, ArrowLeft, Download, Upload, Shield, Info, AlertTriangle, Share2, Loader2, Cloud, CloudOff } from 'lucide-react';
 
 interface SettingsProps {
@@ -7,6 +8,9 @@ interface SettingsProps {
   onUpdateSettings: (settings: SettingsState) => void;
   onBack: () => void;
   onOpenTerms: () => void;
+  onNewRecoveryCode: (code: string) => void;
+  onLock: () => void;
+  onErase: () => void;
   /** ISO timestamp of the last export, or null if there has never been one. */
   lastBackup: string | null;
   /** Opens the person-picker for a shareable (unlocked) export. */
@@ -30,6 +34,9 @@ export const Settings: React.FC<SettingsProps> = ({
   onUpdateSettings,
   onBack,
   onOpenTerms,
+  onNewRecoveryCode,
+  onLock,
+  onErase,
   lastBackup,
   onOpenSharePicker,
   onImportShare,
@@ -81,6 +88,7 @@ export const Settings: React.FC<SettingsProps> = ({
         <div className="flex items-center gap-4 mb-6">
           <button 
             onClick={onBack}
+            aria-label="Back"
             className="p-2 -ml-2 hover:bg-surface-hover rounded-full transition-colors text-mainText"
           >
             <ArrowLeft className="w-6 h-6" />
@@ -137,7 +145,7 @@ export const Settings: React.FC<SettingsProps> = ({
               <p className="text-sm text-mainText/80 leading-relaxed">
                 {persistentStorageGranted
                   ? 'Persistent storage is active. Your browser will protect this app’s records from automatic cache eviction.'
-                  : 'Storage is protected by your device. Installing this app to your Home Screen ensures the highest data retention.'}
+                  : 'Persistent storage is not active, so your browser may delete these records if the app goes unused or space runs low. Install this app to your Home Screen and keep a current backup.'}
               </p>
             </div>
 
@@ -189,7 +197,7 @@ export const Settings: React.FC<SettingsProps> = ({
                 Import Records
               </h3>
               <p className="text-sm text-mainText/80 leading-relaxed mb-3">
-                Received a share file from a family member (or exported one from the desktop app)?
+                Received a share file from a family member?
                 Import it here -- the people, medications, and documents in it will be added to
                 this device.
               </p>
@@ -274,6 +282,8 @@ export const Settings: React.FC<SettingsProps> = ({
           </div>
         )}
 
+        <SecuritySettings onNewRecoveryCode={onNewRecoveryCode} onLock={onLock} onErase={onErase} />
+
         {/* Display Settings */}
         <div className="bg-surface rounded-2xl p-6 shadow-sm border border-borderColor">
           <h2 className="text-lg font-bold text-mainText mb-6">Display & Accessibility</h2>
@@ -292,7 +302,10 @@ export const Settings: React.FC<SettingsProps> = ({
               </div>
               <button 
                 onClick={toggleTheme}
-                className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
+                role="switch"
+                aria-checked={settings.theme === 'dark'}
+                aria-label="Dark theme"
+                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
                   settings.theme === 'dark' ? 'bg-indigo-600' : 'bg-gray-400'
                 }`}
               >
@@ -315,7 +328,10 @@ export const Settings: React.FC<SettingsProps> = ({
               </div>
               <button 
                 onClick={toggleContrast}
-                className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
+                role="switch"
+                aria-checked={settings.highContrast}
+                aria-label="High contrast"
+                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
                   settings.highContrast ? 'bg-accent' : 'bg-gray-400'
                 }`}
               >
@@ -338,7 +354,10 @@ export const Settings: React.FC<SettingsProps> = ({
               </div>
               <button 
                 onClick={toggleLargeText}
-                className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
+                role="switch"
+                aria-checked={settings.largeText}
+                aria-label="Large text"
+                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
                   settings.largeText ? 'bg-accent' : 'bg-gray-400'
                 }`}
               >
@@ -371,7 +390,7 @@ export const Settings: React.FC<SettingsProps> = ({
           
           <div className="mt-4 pt-4 border-t border-borderColor flex gap-2 text-xs text-mutedText">
              <Info className="w-4 h-4" />
-             <p>Family Care Hub v1.0.0 • Local Offline Storage</p>
+             <p>Family Care Hub v{__APP_VERSION__} • Local Offline Storage</p>
           </div>
         </div>
 

@@ -115,3 +115,19 @@ describe('downloadOrShareFile', () => {
     expect(outcome).toBe('downloaded');
   });
 });
+
+describe('applyShareImport with malformed files', () => {
+  it('drops values of the wrong type instead of storing them', () => {
+    const file = {
+      format: SHARE_FORMAT, version: 1, exportedAt: '',
+      people: [null, { name: { evil: 1 }, allergies: 5, medications: 'x', documents: [{ type: 'Nope', frontImageBase64: {} }] }],
+    } as unknown as Parameters<typeof applyShareImport>[0];
+
+    const result = applyShareImport(file, [], [], []);
+
+    expect(result.people).toHaveLength(1);
+    expect(result.people[0]).toMatchObject({ name: 'Unnamed', allergies: '' });
+    expect(result.medications).toEqual([]);
+    expect(result.documents[0]).toMatchObject({ type: 'Other', frontPhotoData: undefined });
+  });
+});

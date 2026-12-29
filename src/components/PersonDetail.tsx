@@ -1,62 +1,82 @@
 import React, { useState } from 'react';
-import type { Person, Medication } from '../types';
-import { ArrowLeft, Pill, Info, Plus, AlertTriangle, Stethoscope, Shield, Pencil, Eye, Lock, QrCode } from 'lucide-react';
+import type { Person, Medication, Document } from '../types';
+import { ArrowLeft, Pill, Info, Plus, AlertTriangle, Stethoscope, Shield, Pencil, Eye, QrCode, FileText, Phone, Trash2, Download } from 'lucide-react';
 
 interface PersonDetailProps {
   person: Person;
   medications: Medication[];
+  documents: Document[];
   onBack: () => void;
   onAddMedication: () => void;
   onEdit: () => void;
   onViewImage: (base64: string) => void;
   onEditMedication: (id: string) => void;
   onShowEmergencyInfo: () => void;
+  onAddDocument: () => void;
+  onDeleteDocument: (id: string) => void;
+  onBackup: () => void;
 }
 
-export const PersonDetail: React.FC<PersonDetailProps> = ({ person, medications, onBack, onAddMedication, onEdit, onViewImage, onEditMedication, onShowEmergencyInfo }) => {
-  const [activeTab, setActiveTab] = useState<'info' | 'meds'>('meds');
+const PhoneLink: React.FC<{ number: string }> = ({ number }) => (
+  <a href={`tel:${number.replace(/[^\d+*#,;]/g, '')}`} className="text-accent mt-1 inline-flex items-center gap-2 py-1">
+    <Phone className="w-4 h-4" /> {number}
+  </a>
+);
 
-  const handleAddMedicationReminder = (medicationId: string) => {
-    alert(`Reminder set for medication ID: ${medicationId}`);
-  };
+const DOCUMENT_LABELS: Record<Document['type'], string> = {
+  Insurance: 'Insurance card',
+  ID: 'ID',
+  Other: 'Other document',
+};
+
+export const PersonDetail: React.FC<PersonDetailProps> = ({
+  person, medications, documents, onBack, onAddMedication, onEdit, onViewImage, onEditMedication,
+  onShowEmergencyInfo, onAddDocument, onDeleteDocument, onBackup,
+}) => {
+  const [activeTab, setActiveTab] = useState<'info' | 'meds' | 'docs'>('meds');
 
   return (
-    <div className="flex flex-col h-screen bg-primary">
+    <div className="flex flex-col h-dvh bg-primary">
       {/* Header */}
       <div className="p-4 bg-surface flex items-center justify-between shadow-md z-10 border-b border-borderColor">
-        <div className="flex items-center gap-4">
-          <button onClick={onBack} className="p-2 -ml-2 text-mutedText hover:text-mainText">
+        <div className="flex items-center gap-4 min-w-0">
+          <button onClick={onBack} aria-label="Back" className="p-2 -ml-2 text-mutedText hover:text-mainText">
             <ArrowLeft className="w-6 h-6" />
           </button>
-          <h2 className="text-xl font-bold text-mainText">{person.name}</h2>
+          <h2 className="text-xl font-bold text-mainText truncate">{person.name}</h2>
         </div>
-        <button 
-          onClick={onEdit}
-          className="p-2 text-accent hover:bg-surface-hover rounded-full transition-colors"
-          aria-label="Edit Profile"
-        >
-          <Pencil className="w-5 h-5" />
-        </button>
+        <div className="flex shrink-0">
+          <button
+            onClick={onBackup}
+            className="p-2 text-accent hover:bg-surface-hover rounded-full transition-colors"
+            aria-label="Download Backup"
+          >
+            <Download className="w-5 h-5" />
+          </button>
+          <button
+            onClick={onEdit}
+            className="p-2 text-accent hover:bg-surface-hover rounded-full transition-colors"
+            aria-label="Edit Profile"
+          >
+            <Pencil className="w-5 h-5" />
+          </button>
+        </div>
       </div>
 
       {/* Tabs */}
       <div className="flex border-b border-borderColor bg-surface">
-        <button
-          onClick={() => setActiveTab('info')}
-          className={`flex-1 py-3 text-sm font-medium flex items-center justify-center gap-2 transition-colors ${
-            activeTab === 'info' ? 'text-accent border-b-2 border-accent' : 'text-mutedText'
-          }`}
-        >
-          <Info className="w-4 h-4" /> Info
-        </button>
-        <button
-          onClick={() => setActiveTab('meds')}
-          className={`flex-1 py-3 text-sm font-medium flex items-center justify-center gap-2 transition-colors ${
-            activeTab === 'meds' ? 'text-accent border-b-2 border-accent' : 'text-mutedText'
-          }`}
-        >
-          <Pill className="w-4 h-4" /> Meds
-        </button>
+        {([['info', 'Info', Info], ['meds', 'Meds', Pill], ['docs', 'Docs', FileText]] as const).map(([tab, label, Icon]) => (
+          <button
+            key={tab}
+            onClick={() => setActiveTab(tab)}
+            aria-pressed={activeTab === tab}
+            className={`flex-1 py-3 text-sm font-medium flex items-center justify-center gap-2 transition-colors ${
+              activeTab === tab ? 'text-accent border-b-2 border-accent' : 'text-mutedText'
+            }`}
+          >
+            <Icon className="w-4 h-4" /> {label}
+          </button>
+        ))}
       </div>
 
       {/* Emergency info. The QR code used to be pinned over the top-right of
@@ -79,11 +99,11 @@ export const PersonDetail: React.FC<PersonDetailProps> = ({ person, medications,
           <div className="space-y-4 pb-10">
             <div className="grid grid-cols-2 gap-4">
                <div className="bg-surface p-4 rounded-lg border border-borderColor shadow-sm">
-                <label className="text-xs text-mutedText uppercase tracking-wider block mb-1">Date of Birth</label>
+                <span className="text-xs text-mutedText uppercase tracking-wider block mb-1">Date of Birth</span>
                 <p className="text-mainText font-medium">{person.dob}</p>
               </div>
               <div className="bg-surface p-4 rounded-lg border border-borderColor shadow-sm">
-                <label className="text-xs text-mutedText uppercase tracking-wider block mb-1">Blood Type</label>
+                <span className="text-xs text-mutedText uppercase tracking-wider block mb-1">Blood Type</span>
                 <p className="text-mainText font-medium">{person.bloodType || "N/A"}</p>
               </div>
             </div>
@@ -97,21 +117,32 @@ export const PersonDetail: React.FC<PersonDetailProps> = ({ person, medications,
                  
                  {person.allergies && (
                    <div className="mb-3">
-                     <label className="text-xs text-mutedText uppercase tracking-wider block">Allergies</label>
+                     <span className="text-xs text-mutedText uppercase tracking-wider block">Allergies</span>
                      <p className="text-mainText">{person.allergies}</p>
                    </div>
                  )}
                  
                  {person.medicalConditions && (
                    <div>
-                     <label className="text-xs text-mutedText uppercase tracking-wider block">Conditions</label>
+                     <span className="text-xs text-mutedText uppercase tracking-wider block">Conditions</span>
                      <p className="text-mainText">{person.medicalConditions}</p>
                    </div>
                  )}
               </div>
             )}
 
-            {person.primaryPhysician && (
+            {(person.emergencyContactName || person.emergencyContactPhone) && (
+              <div className="bg-surface p-4 rounded-lg border border-borderColor shadow-sm">
+                <div className="flex items-center gap-2 mb-3 text-danger">
+                  <Phone className="w-5 h-5" />
+                  <h3 className="font-bold">Emergency Contact</h3>
+                </div>
+                <p className="text-mainText font-medium text-lg">{person.emergencyContactName}</p>
+                {person.emergencyContactPhone && <PhoneLink number={person.emergencyContactPhone} />}
+              </div>
+            )}
+
+            {(person.primaryPhysician || person.physicianContact) && (
               <div className="bg-surface p-4 rounded-lg border border-borderColor shadow-sm">
                 <div className="flex items-center gap-2 mb-3 text-emerald-500">
                    <Stethoscope className="w-5 h-5" />
@@ -119,7 +150,7 @@ export const PersonDetail: React.FC<PersonDetailProps> = ({ person, medications,
                  </div>
                 <p className="text-mainText font-medium text-lg">{person.primaryPhysician}</p>
                 {person.physicianContact && (
-                  <p className="text-accent mt-1">{person.physicianContact}</p>
+                  <PhoneLink number={person.physicianContact} />
                 )}
               </div>
             )}
@@ -129,16 +160,41 @@ export const PersonDetail: React.FC<PersonDetailProps> = ({ person, medications,
                   <Shield className="w-5 h-5" />
                   <h3 className="font-bold">Insurance</h3>
               </div>
-              <label className="text-xs text-mutedText uppercase tracking-wider block">Provider</label>
+              <span className="text-xs text-mutedText uppercase tracking-wider block">Provider</span>
               <p className="text-mainText font-medium mb-2">{person.insuranceProvider || "None"}</p>
               
               {person.policyNumber && (
                 <>
-                  <label className="text-xs text-mutedText uppercase tracking-wider block">Policy #</label>
+                  <span className="text-xs text-mutedText uppercase tracking-wider block">Policy #</span>
                   <p className="text-mainText font-mono opacity-80">{person.policyNumber}</p>
                 </>
               )}
             </div>
+          </div>
+        ) : activeTab === 'docs' ? (
+          <div className="space-y-4 pb-24">
+            {documents.length === 0 && (
+              <p className="text-center py-8 text-mutedText">No documents saved. Add a photo of an insurance card or ID.</p>
+            )}
+            {documents.map((doc) => (
+              <div key={doc.id} className="bg-surface p-4 rounded-lg border border-borderColor flex items-center gap-4 shadow-sm">
+                {doc.frontPhotoData ? (
+                  <button onClick={() => onViewImage(doc.frontPhotoData!)} aria-label={`View ${DOCUMENT_LABELS[doc.type]}`} className="shrink-0">
+                    <img src={`data:image/jpeg;base64,${doc.frontPhotoData}`} alt="" className="w-24 h-16 object-cover rounded-lg border border-borderColor" />
+                  </button>
+                ) : (
+                  <span className="w-24 h-16 rounded-lg bg-surface-hover flex items-center justify-center text-xs text-mutedText shrink-0">No photo</span>
+                )}
+                <h3 className="flex-1 min-w-0 text-mainText font-bold">{DOCUMENT_LABELS[doc.type]}</h3>
+                <button
+                  onClick={() => onDeleteDocument(doc.id)}
+                  aria-label={`Delete ${DOCUMENT_LABELS[doc.type]}`}
+                  className="p-2 text-mutedText hover:text-danger rounded-full shrink-0"
+                >
+                  <Trash2 className="w-5 h-5" />
+                </button>
+              </div>
+            ))}
           </div>
         ) : (
           <div className="space-y-4 pb-24">
@@ -159,9 +215,9 @@ export const PersonDetail: React.FC<PersonDetailProps> = ({ person, medications,
                     <Pill className="w-6 h-6 text-emerald-500" />
                   </div>
                   <div className="flex-1 min-w-0">
-                    <h3 className="text-mainText font-bold truncate">{med.name}</h3>
-                    <p className="text-accent text-sm truncate">{med.dosage}</p>
-                    <p className="text-mutedText text-sm mt-1 truncate">{med.frequency}</p>
+                    <h3 className="text-mainText font-bold break-words">{med.name}</h3>
+                    <p className="text-accent text-sm break-words">{med.dosage}</p>
+                    <p className="text-mutedText text-sm mt-1 break-words">{med.frequency}</p>
                   </div>
                   
                   <div className="flex gap-2 shrink-0">
@@ -181,13 +237,6 @@ export const PersonDetail: React.FC<PersonDetailProps> = ({ person, medications,
                     >
                       <Pencil className="w-5 h-5" />
                     </button>
-                    <button 
-                      onClick={() => handleAddMedicationReminder(med.id)}
-                      className="p-2 text-mutedText hover:text-accent hover:bg-surface-hover rounded-full transition-colors"
-                      aria-label="Set Reminder"
-                    >
-                      <Lock className="w-5 h-5" />
-                    </button>
                   </div>
                 </div>
               ))
@@ -196,14 +245,13 @@ export const PersonDetail: React.FC<PersonDetailProps> = ({ person, medications,
         )}
       </div>
 
-      {/* FAB for Meds */}
-      {activeTab === 'meds' && (
+      {activeTab !== 'info' && (
         <button
-          onClick={onAddMedication}
+          onClick={activeTab === 'meds' ? onAddMedication : onAddDocument}
           className="fixed bottom-6 right-6 h-14 px-6 bg-accent hover:opacity-90 rounded-full flex items-center gap-2 shadow-lg shadow-sky-900/20 transition-transform active:scale-95 text-white font-semibold"
         >
           <Plus className="w-5 h-5" />
-          <span>Add Med</span>
+          <span>{activeTab === 'meds' ? 'Add Med' : 'Add Doc'}</span>
         </button>
       )}
     </div>

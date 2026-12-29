@@ -29,6 +29,15 @@ const requireUnlocked = (action: string): CryptoKey => {
   return sessionDek;
 };
 
+/** Seals text under a given DEK. Exported so migration can encrypt before it commits. */
+export const sealWith = async (dek: CryptoKey, plaintext: string): Promise<string> => {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const sealed = await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv }, dek, new TextEncoder().encode(plaintext),
+  );
+  return JSON.stringify({ v: 2, iv: toBase64(iv), data: toBase64(new Uint8Array(sealed)) });
+};
+
 export const cryptoService = {
   /** Creates the vault and returns the recovery code. Shown once, never stored. */
   setupPin: async (pin: string): Promise<string> => {
@@ -57,6 +66,18 @@ export const cryptoService = {
       return true;
     } catch {
       return false; // wrong PIN
+    }
+  },
+
+  /** Checks a PIN without changing the session. Guards sensitive settings. */
+  verifyPin: async (pin: string): Promise<boolean> => {
+    const slot = readVault()?.slots.pin;
+    if (!slot) return false;
+    try {
+      await unwrapDek(slot, pin);
+      return true;
+    } catch {
+      return false;
     }
   },
 
@@ -136,14 +157,8 @@ export const cryptoService = {
   isSetup: (): boolean =>
     readVault()?.slots.pin !== undefined || !!localStorage.getItem(LEGACY_VALIDATION_KEY),
 
-  encrypt: async (plaintext: string): Promise<string> => {
-    const dek = requireUnlocked('encrypt');
-    const iv = crypto.getRandomValues(new Uint8Array(12));
-    const sealed = await crypto.subtle.encrypt(
-      { name: 'AES-GCM', iv }, dek, new TextEncoder().encode(plaintext),
-    );
-    return JSON.stringify({ v: 2, iv: toBase64(iv), data: toBase64(new Uint8Array(sealed)) });
-  },
+  encrypt: async (plaintext: string): Promise<string> =>
+    sealWith(requireUnlocked('encrypt'), plaintext),
 
   // Throws on a wrong key or tampered payload -- GCM authenticates, so this
   // never silently returns garbage. Callers must treat a throw as "do not

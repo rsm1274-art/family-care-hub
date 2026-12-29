@@ -33,6 +33,8 @@ export interface SharePerson {
   allergies: string;
   primaryPhysician: string;
   physicianContact: string;
+  emergencyContactName?: string;
+  emergencyContactPhone?: string;
   medications: ShareMedication[];
   documents: ShareDocument[];
 }
@@ -75,6 +77,8 @@ export function buildShareExport(
       allergies: p.allergies,
       primaryPhysician: p.primaryPhysician,
       physicianContact: p.physicianContact,
+      emergencyContactName: p.emergencyContactName ?? '',
+      emergencyContactPhone: p.emergencyContactPhone ?? '',
       medications: medications
         .filter((m) => m.personId === p.id)
         .map((m) => ({
@@ -100,6 +104,12 @@ export interface ApplyShareResult {
   counts: { people: number; medications: number; documents: number };
 }
 
+// The file comes from outside this app, so its field types are not guaranteed.
+// A non-string stored in a record would crash every later render of it.
+const text = (value: unknown): string => (typeof value === 'string' ? value : '');
+const list = <T>(value: T[] | undefined): T[] =>
+  Array.isArray(value) ? value.filter((item) => !!item && typeof item === 'object') : [];
+
 /** Adds everyone in a shareable export as new people -- never overwrites. */
 export function applyShareImport(
   data: ShareExport,
@@ -111,38 +121,40 @@ export function applyShareImport(
   const newMedications: Medication[] = [];
   const newDocuments: Document[] = [];
 
-  for (const sp of data.people) {
+  for (const sp of list(data.people)) {
     const personId = crypto.randomUUID();
     newPeople.push({
       id: personId,
-      name: sp.name || 'Unnamed',
-      dob: sp.dob ?? '',
-      bloodType: sp.bloodType ?? '',
-      insuranceProvider: sp.insuranceProvider ?? '',
-      policyNumber: sp.policyNumber ?? '',
-      medicalConditions: sp.medicalConditions ?? '',
-      allergies: sp.allergies ?? '',
-      primaryPhysician: sp.primaryPhysician ?? '',
-      physicianContact: sp.physicianContact ?? '',
+      name: text(sp.name) || 'Unnamed',
+      dob: text(sp.dob),
+      bloodType: text(sp.bloodType),
+      insuranceProvider: text(sp.insuranceProvider),
+      policyNumber: text(sp.policyNumber),
+      medicalConditions: text(sp.medicalConditions),
+      allergies: text(sp.allergies),
+      primaryPhysician: text(sp.primaryPhysician),
+      physicianContact: text(sp.physicianContact),
+      emergencyContactName: text(sp.emergencyContactName),
+      emergencyContactPhone: text(sp.emergencyContactPhone),
     });
 
-    for (const sm of sp.medications ?? []) {
+    for (const sm of list(sp.medications)) {
       newMedications.push({
         id: crypto.randomUUID(),
         personId,
-        name: sm.name || 'Unnamed medication',
-        dosage: sm.dosage ?? '',
-        frequency: sm.frequency ?? '',
-        labelPhotoData: sm.labelPhotoBase64 ?? undefined,
+        name: text(sm.name) || 'Unnamed medication',
+        dosage: text(sm.dosage),
+        frequency: text(sm.frequency),
+        labelPhotoData: text(sm.labelPhotoBase64) || undefined,
       });
     }
 
-    for (const sd of sp.documents ?? []) {
+    for (const sd of list(sp.documents)) {
       newDocuments.push({
         id: crypto.randomUUID(),
         personId,
         type: (['Insurance', 'ID', 'Other'] as const).includes(sd.type) ? sd.type : 'Other',
-        frontPhotoData: sd.frontImageBase64 ?? undefined,
+        frontPhotoData: text(sd.frontImageBase64) || undefined,
       });
     }
   }

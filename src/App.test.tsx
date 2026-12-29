@@ -167,3 +167,96 @@ describe('App recovery wiring', () => {
     expect(screen.getByLabelText(/recovery code/i)).toBeTruthy();
   }, 30000);
 });
+
+describe('App record management', () => {
+  const MED = { id: 'm1', personId: '1', name: 'Lisinopril', dosage: '10mg', frequency: 'Daily', labelPhotoData: 'A'.repeat(50_000) };
+
+  beforeEach(async () => {
+    localStorage.clear();
+    alertMock.mockClear();
+    window.alert = alertMock;
+    window.confirm = () => true;
+    await cryptoService.setupPin(PIN);
+    await saveSecure(STORAGE_KEY_PEOPLE, [ADA]);
+    await saveSecure('fch_secure_meds', [MED]);
+    await saveSecure('fch_secure_documents', []);
+    cryptoService.lock();
+    render(<App />);
+    enterPin(PIN);
+    await screen.findByText(/Ada Lovelace/, {}, { timeout: 5000 });
+  });
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  const stored = async (key: string) => JSON.parse(await cryptoService.decrypt(localStorage.getItem(key)!));
+
+  // The QR used to embed label photos, which overflowed it and blanked the app.
+  it('shows emergency info for someone whose medication has a photo', () => {
+    fireEvent.click(screen.getByText(/Ada Lovelace/));
+    fireEvent.click(screen.getByText('Emergency Info'));
+    expect(screen.getByText(/ALLERGIES: penicillin/)).toBeTruthy();
+  });
+
+  it("deletes a person together with that person's medications", async () => {
+    fireEvent.click(screen.getByText(/Ada Lovelace/));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Profile' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Profile' }));
+
+    expect(screen.getByText(/no profiles found/i)).toBeTruthy();
+    await waitFor(async () => {
+      expect(await stored(STORAGE_KEY_PEOPLE)).toEqual([]);
+      expect(await stored('fch_secure_meds')).toEqual([]);
+    });
+  });
+
+  it('saves an edit made immediately before locking', async () => {
+    fireEvent.click(screen.getByText(/Ada Lovelace/));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Profile' }));
+    fireEvent.change(screen.getByLabelText('Known Allergies'), { target: { value: 'latex' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Lock' }));
+
+    await screen.findByText(/enter your 6-digit pin/i);
+    expect(cryptoService.isUnlocked()).toBe(false);
+    expect(screen.queryByText(/Ada Lovelace/)).toBeNull();
+    await cryptoService.unlock(PIN);
+    expect((await stored(STORAGE_KEY_PEOPLE))[0].allergies).toBe('latex');
+  });
+
+  it('warns when a change could not be saved', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const real = localStorage;
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => real.getItem(key),
+      setItem: () => { throw new DOMException('full', 'QuotaExceededError'); },
+    });
+    fireEvent.click(screen.getByText(/Ada Lovelace/));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Medication' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Update Medication' }));
+    expect(await screen.findByText(/NOT saved/)).toBeTruthy();
+  });
+
+  it('does not rewrite records when only moving between screens', () => {
+    const before = localStorage.getItem(STORAGE_KEY_PEOPLE);
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    return new Promise((r) => setTimeout(r, 300)).then(() =>
+      expect(localStorage.getItem(STORAGE_KEY_PEOPLE)).toBe(before));
+  });
+
+  it('opens the share picker from Settings', () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    fireEvent.click(screen.getByText('Choose People to Share'));
+    expect(screen.getByRole('dialog', { name: 'Share Records' })).toBeTruthy();
+  });
+
+  it('remembers display settings', () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Dark theme' }));
+    expect(JSON.parse(localStorage.getItem('fch_settings')!).theme).toBe('light');
+  });
+});

@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { fileToCompactJpeg, toCompactJpeg } from '../services/photo';
 import { Camera, X, Image as ImageIcon, RefreshCw } from 'lucide-react';
 
 interface ScannerProps {
@@ -7,85 +8,62 @@ interface ScannerProps {
 }
 
 export const Scanner: React.FC<ScannerProps> = ({ onResult, onCancel }) => {
-  const [, setCameraActive] = useState(true);
   const [cameraError, setCameraError] = useState(false);
-  
+  const [photoError, setPhotoError] = useState('');
+  const [attempt, setAttempt] = useState(0); // bumped by "Try Again"
   const videoRef = useRef<HTMLVideoElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const streamRef = useRef<MediaStream | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const startCamera = async () => {
-    try {
-      setCameraActive(true);
-      setCameraError(false);
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'environment' }
-      });
-      streamRef.current = stream;
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-      }
-    } catch (err) {
-      console.error("Camera Error:", err);
-      setCameraError(true);
-      setCameraActive(false);
-    }
-  };
-
-  const stopCamera = () => {
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach(track => track.stop());
-      streamRef.current = null;
-    }
-    setCameraActive(false);
-  };
-
-  // Start Camera on Mount. Declared after startCamera/stopCamera so the effect
-  // closes over the current definitions rather than reading them before init.
   useEffect(() => {
-    startCamera();
+    let cancelled = false;
+    let stream: MediaStream | null = null;
+
+    (async () => {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } },
+        });
+        // Closed while the permission prompt was open: release the camera now,
+        // since cleanup already ran without a stream to stop.
+        if (cancelled) stream.getTracks().forEach((track) => track.stop());
+        else if (videoRef.current) videoRef.current.srcObject = stream;
+      } catch (err) {
+        console.error('Camera error', err);
+        if (!cancelled) setCameraError(true);
+      }
+    })();
+
     return () => {
-      stopCamera();
+      cancelled = true;
+      stream?.getTracks().forEach((track) => track.stop());
     };
-  }, []);
+  }, [attempt]);
+
+  const retryCamera = () => {
+    setCameraError(false);
+    setAttempt((n) => n + 1);
+  };
 
   const handleCapture = () => {
-    if (videoRef.current && canvasRef.current) {
-      const video = videoRef.current;
-      const canvas = canvasRef.current;
-      
-      // Set canvas dimensions to match video
-      canvas.width = video.videoWidth;
-      canvas.height = video.videoHeight;
-      
-      // Draw video frame to canvas
-      const ctx = canvas.getContext('2d');
-      if (ctx) {
-        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-        // Convert to base64 (drop the data:image/... prefix for storage)
-        const dataUrl = canvas.toDataURL('image/jpeg');
-        const base64 = dataUrl.split(',')[1];
-        
-        stopCamera();
-        onResult(base64);
-      }
+    const video = videoRef.current;
+    if (!video) return;
+    try {
+      onResult(toCompactJpeg(video, video.videoWidth, video.videoHeight));
+    } catch {
+      setPhotoError('The camera is not ready yet. Try again in a moment.');
     }
   };
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = ''; // lets the same file be chosen again
     if (!file) return;
-    
-    stopCamera();
-    
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      const base64String = reader.result as string;
-      const base64Data = base64String.split(',')[1];
-      onResult(base64Data);
-    };
-    reader.readAsDataURL(file);
+    setPhotoError('');
+    try {
+      onResult(await fileToCompactJpeg(file));
+    } catch (err) {
+      console.error('Photo could not be read', err);
+      setPhotoError('That photo could not be read. Try a JPEG or PNG.');
+    }
   };
 
   return (
@@ -96,15 +74,12 @@ export const Scanner: React.FC<ScannerProps> = ({ onResult, onCancel }) => {
           <Camera className="w-5 h-5 text-accent" />
           Take Photo
         </h2>
-        <button onClick={() => { stopCamera(); onCancel(); }} className="text-white/80 hover:text-white p-2 rounded-full hover:bg-white/10 transition-colors">
+        <button type="button" aria-label="Close camera" onClick={onCancel} className="text-white/80 hover:text-white p-2 rounded-full hover:bg-white/10 transition-colors">
           <X className="w-6 h-6" />
         </button>
       </div>
 
       <div className="flex-1 flex flex-col items-center justify-center relative bg-neutral-900 overflow-hidden">
-        
-        {/* Hidden Canvas for capture */}
-        <canvas ref={canvasRef} className="hidden" />
 
         {/* Live Camera Feed */}
         {!cameraError ? (
@@ -123,7 +98,8 @@ export const Scanner: React.FC<ScannerProps> = ({ onResult, onCancel }) => {
             <p className="text-white font-medium mb-2">Camera Unavailable</p>
             <p className="text-slate-400 text-sm mb-6">We couldn't access your camera. Please check permissions or upload a photo manually.</p>
             <button 
-              onClick={startCamera}
+              type="button"
+              onClick={retryCamera}
               className="flex items-center justify-center gap-2 text-accent hover:text-white transition-colors mx-auto"
             >
               <RefreshCw className="w-4 h-4" /> Try Again
@@ -142,12 +118,16 @@ export const Scanner: React.FC<ScannerProps> = ({ onResult, onCancel }) => {
                     <div className="absolute bottom-0 right-0 w-4 h-4 border-b-2 border-r-2 border-accent -mb-1 -mr-1"></div>
                  </div>
               </div>
-              <p className="absolute bottom-32 left-0 w-full text-center text-white/80 text-sm font-medium px-4">
+              <p className="absolute bottom-6 left-0 w-full text-center text-white/80 text-sm font-medium px-4">
                 Make sure text is clear and readable
               </p>
             </div>
         )}
       </div>
+
+      {photoError && (
+        <p role="alert" className="bg-black/80 px-4 pt-4 text-center text-sm text-white">{photoError}</p>
+      )}
 
       {/* Controls */}
       <div className="p-8 bg-black/80 backdrop-blur-md z-20 flex items-center justify-between">
@@ -159,16 +139,17 @@ export const Scanner: React.FC<ScannerProps> = ({ onResult, onCancel }) => {
           </div>
           <span className="text-xs">Upload</span>
           <input 
-            ref={fileInputRef}
             type="file" 
             accept="image/*" 
-            className="hidden" 
-            onChange={handleFileChange}
+            className="sr-only"
+            onChange={(e) => void handleFileChange(e)}
           />
         </label>
 
         {/* Shutter Button */}
         <button 
+          type="button"
+          aria-label="Take photo"
           onClick={handleCapture}
           disabled={cameraError}
           className={`w-20 h-20 rounded-full border-4 border-white/30 flex items-center justify-center transition-transform active:scale-95 ${cameraError ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}
@@ -180,9 +161,9 @@ export const Scanner: React.FC<ScannerProps> = ({ onResult, onCancel }) => {
         <div className="w-12 opacity-0"></div>
       </div>
 
-      <div className="p-4 bg-black/50 absolute bottom-0 w-full z-20 backdrop-blur-sm">
+      <div className="px-4 pb-4 bg-black/80 z-20">
         <p className="text-slate-400 text-xs text-center">
-          Photos stay on this device. Nothing is uploaded.
+          Photos are encrypted and stored with your records.
         </p>
       </div>
     </div>
