@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { fileToCompactJpeg, toCompactJpeg } from '../services/photo';
 import { Camera, X, Image as ImageIcon, RefreshCw } from 'lucide-react';
+import { useBackLayer } from '../useBackLayer';
 
 interface ScannerProps {
   onResult: (image: string) => void;
@@ -8,6 +9,7 @@ interface ScannerProps {
 }
 
 export const Scanner: React.FC<ScannerProps> = ({ onResult, onCancel }) => {
+  useBackLayer(onCancel);
   const [cameraError, setCameraError] = useState(false);
   const [photoError, setPhotoError] = useState('');
   const [attempt, setAttempt] = useState(0); // bumped by "Try Again"

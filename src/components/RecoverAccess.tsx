@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ArrowLeft, KeyRound, Loader2 } from 'lucide-react';
 import { cryptoService } from '../services/cryptoService';
 import { isValidRecoveryCode } from '../services/recoveryCode';
+import { useBackLayer } from '../useBackLayer';
 
 interface RecoverAccessProps {
   /** Receives the freshly issued recovery code so App can display it. */
@@ -17,6 +18,13 @@ export const RecoverAccess: React.FC<RecoverAccessProps> = ({ onRecovered, onCan
   const [newPin, setNewPin] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+
+  const handleCancel = () => {
+    // A correct code has already opened the vault by the PIN stage.
+    cryptoService.lock();
+    onCancel();
+  };
+  useBackLayer(handleCancel);
 
   const handleCodeSubmit = async () => {
     setError('');
@@ -65,11 +73,7 @@ export const RecoverAccess: React.FC<RecoverAccessProps> = ({ onRecovered, onCan
     <div className="flex min-h-screen flex-col items-center justify-center bg-primary p-6 text-mainText">
       <div className="w-full max-w-sm">
         <button
-          onClick={() => {
-            // A correct code has already opened the vault by the PIN stage.
-            cryptoService.lock();
-            onCancel();
-          }}
+          onClick={handleCancel}
           className="mb-6 flex items-center gap-2 text-sm text-mutedText"
         >
           <ArrowLeft className="h-4 w-4" /> Back

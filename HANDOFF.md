@@ -1,6 +1,6 @@
 # Family Care Hub: Project State
 
-**Last updated:** December 29, 2026 (v1.1.0)
+**Last updated:** December 29, 2026 (v1.2.0)
 
 `docs/HANDOFF.md` is the August 2026 handoff. It is kept for its design history and is out of date.
 
@@ -34,6 +34,7 @@ Node 22.12 or later is required. `.github/workflows/ci.yml` runs lint, tests and
 
 9. **Store photos before the records that name them, and delete them after.** A photo that cannot be read keeps its id and never blocks the medical text.
 10. **Backups must include photos** (`fch_photos`) and must report any they could not read.
+11. **Every new screen or dialog must call `useBackLayer`**, or the Back button skips it. `Modal` already does.
 
 ## Cloud sync: built, not ready, disabled
 
@@ -46,6 +47,5 @@ Node 22.12 or later is required. `.github/workflows/ci.yml` runs lint, tests and
 
 ## Possible next steps
 
-- Make the Android back button move between screens. It currently leaves the app.
 - Support a longer PIN or passphrase.
 - Commission an independent security review.

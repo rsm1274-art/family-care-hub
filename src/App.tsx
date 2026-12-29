@@ -32,6 +32,7 @@ import { createGoogleDriveProvider } from './services/cloudSync/googleDrive';
 import { JoinVaultModal } from './components/JoinVaultModal';
 import { InviteCodeModal } from './components/InviteCodeModal';
 import { useAutoLock } from './useAutoLock';
+import { useBackLayer } from './useBackLayer';
 
 type Records = Pick<AppState, 'people' | 'medications' | 'documents'>;
 
@@ -581,6 +582,12 @@ const App: React.FC = () => {
     if (!window.confirm('Delete this document? This cannot be undone.')) return;
     setState(prev => ({ ...prev, documents: prev.documents.filter(d => d.id !== id) }));
   };
+
+  // Back button. Dialogs add their own layers on top of these. The dashboard and
+  // the PIN screen have none, so Back leaves the app from there.
+  useBackLayer(handleBack, state.view === ViewState.PERSON_DETAIL);
+  useBackLayer(() => goTo(ViewState.DASHBOARD), state.view === ViewState.SETTINGS || state.view === ViewState.TERMS);
+  useBackLayer(() => goTo(ViewState.SETTINGS), state.view === ViewState.TERMS);
 
   // --- Renders ---
 

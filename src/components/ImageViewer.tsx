@@ -1,5 +1,6 @@
 import React from 'react';
 import { Trash2, X } from 'lucide-react';
+import { useBackLayer } from '../useBackLayer';
 
 interface ImageViewerProps {
   image: string;
@@ -8,7 +9,9 @@ interface ImageViewerProps {
   onRemove?: () => void;
 }
 
-export const ImageViewer: React.FC<ImageViewerProps> = ({ image, onClose, onRemove }) => (
+export const ImageViewer: React.FC<ImageViewerProps> = ({ image, onClose, onRemove }) => {
+  useBackLayer(onClose);
+  return (
   <div
     className="fixed inset-0 bg-black z-[60] flex flex-col justify-center items-center"
     role="dialog"
@@ -45,3 +48,4 @@ export const ImageViewer: React.FC<ImageViewerProps> = ({ image, onClose, onRemo
     />
   </div>
 );
+};

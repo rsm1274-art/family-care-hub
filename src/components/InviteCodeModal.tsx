@@ -1,5 +1,6 @@
 import React from 'react';
 import { Copy, UserPlus, X } from 'lucide-react';
+import { useBackLayer } from '../useBackLayer';
 
 interface InviteCodeModalProps {
   code: string;
@@ -11,7 +12,9 @@ interface InviteCodeModalProps {
  * is dismissible without a checkbox -- losing this code just means creating
  * another invite, not losing data.
  */
-export const InviteCodeModal: React.FC<InviteCodeModalProps> = ({ code, onClose }) => (
+export const InviteCodeModal: React.FC<InviteCodeModalProps> = ({ code, onClose }) => {
+  useBackLayer(onClose);
+  return (
   <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-6">
     <div className="w-full max-w-md rounded-lg border border-borderColor bg-surface p-6">
       <div className="mb-4 flex items-center justify-between">
@@ -54,3 +57,4 @@ export const InviteCodeModal: React.FC<InviteCodeModalProps> = ({ code, onClose 
     </div>
   </div>
 );
+};
