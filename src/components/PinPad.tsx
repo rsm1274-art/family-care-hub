@@ -41,7 +41,7 @@ export const PinPad: React.FC<PinPadProps> = ({ onUnlock, onForgotPin, onJoinVau
     }
 
     try {
-      restoreBackup(await file.text());
+      await restoreBackup(await file.text());
     } catch (e) {
       setError(e instanceof BackupError ? e.message : 'Failed to restore that backup.');
       return;

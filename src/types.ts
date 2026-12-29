@@ -22,6 +22,8 @@ export interface Medication {
   dosage: string;
   frequency: string;
   labelPhotoData?: string; // Base64
+  /** Where the photo is stored. In memory, set only if it could not be loaded. */
+  labelPhotoId?: string;
 }
 
 export interface Document {
@@ -29,6 +31,8 @@ export interface Document {
   personId: string;
   type: 'Insurance' | 'ID' | 'Other';
   frontPhotoData?: string;
+  /** Same meaning as Medication.labelPhotoId. */
+  frontPhotoId?: string;
 }
 
 export enum ViewState {

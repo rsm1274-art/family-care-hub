@@ -5,6 +5,7 @@ export default defineConfig({
   test: {
     // happy-dom supplies localStorage; Web Crypto comes from Node's globalThis.
     environment: 'happy-dom',
+    setupFiles: ['fake-indexeddb/auto'], // happy-dom has no IndexedDB
     include: ['src/**/*.test.{ts,tsx}'],
   },
 });

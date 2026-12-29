@@ -1,6 +1,5 @@
-// Browsers cap localStorage at roughly 5 MB for the whole app, and a single
-// phone photo can exceed that. Scaling down keeps label text readable at
-// roughly 100-200 KB each.
+// Phone photos run to several MB. Scaling down keeps label text readable at
+// roughly 100-200 KB each, so unlocking and backups stay quick.
 const MAX_EDGE = 1280;
 const JPEG_QUALITY = 0.7;
 

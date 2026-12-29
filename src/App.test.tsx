@@ -193,6 +193,17 @@ describe('App record management', () => {
 
   const stored = async (key: string) => JSON.parse(await cryptoService.decrypt(localStorage.getItem(key)!));
 
+  it('moves photos saved by v1.0 out of localStorage on unlock', async () => {
+    await waitFor(async () => {
+      const [med] = await stored('fch_secure_meds');
+      expect(med.labelPhotoData).toBeUndefined();
+      expect(med.labelPhotoId).toBeTruthy();
+    });
+    expect(localStorage.getItem('fch_secure_meds')!.length).toBeLessThan(1000);
+    fireEvent.click(screen.getByText(/Ada Lovelace/));
+    expect(screen.getByRole('button', { name: 'View Label' })).toBeTruthy();
+  });
+
   // The QR used to embed label photos, which overflowed it and blanked the app.
   it('shows emergency info for someone whose medication has a photo', () => {
     fireEvent.click(screen.getByText(/Ada Lovelace/));
@@ -240,7 +251,9 @@ describe('App record management', () => {
     expect(await screen.findByText(/NOT saved/)).toBeTruthy();
   });
 
-  it('does not rewrite records when only moving between screens', () => {
+  it('does not rewrite records when only moving between screens', async () => {
+    // Let the one-time photo move finish first.
+    await waitFor(async () => expect((await stored('fch_secure_meds'))[0].labelPhotoId).toBeTruthy());
     const before = localStorage.getItem(STORAGE_KEY_PEOPLE);
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
