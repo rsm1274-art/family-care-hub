@@ -183,7 +183,7 @@ export const PersonDetail: React.FC<PersonDetailProps> = ({
                     <img src={`data:image/jpeg;base64,${doc.frontPhotoData}`} alt="" className="w-24 h-16 object-cover rounded-lg border border-borderColor" />
                   </button>
                 ) : (
-                  <span className="w-24 h-16 rounded-lg bg-surface-hover flex items-center justify-center text-xs text-mutedText shrink-0">No photo</span>
+                  <span className="w-24 h-16 rounded-lg bg-surface-hover flex items-center justify-center text-xs text-center text-mutedText shrink-0">{doc.frontPhotoId ? 'Photo unavailable' : 'No photo'}</span>
                 )}
                 <h3 className="flex-1 min-w-0 text-mainText font-bold">{DOCUMENT_LABELS[doc.type]}</h3>
                 <button
@@ -218,6 +218,7 @@ export const PersonDetail: React.FC<PersonDetailProps> = ({
                     <h3 className="text-mainText font-bold break-words">{med.name}</h3>
                     <p className="text-accent text-sm break-words">{med.dosage}</p>
                     <p className="text-mutedText text-sm mt-1 break-words">{med.frequency}</p>
+                    {med.labelPhotoId && <p className="text-mutedText text-xs mt-1">Label photo unavailable</p>}
                   </div>
                   
                   <div className="flex gap-2 shrink-0">

@@ -1,12 +1,12 @@
 # Family Care Hub: Project State
 
-**Last updated:** December 29, 2026 (v1.0.0 release preparation)
+**Last updated:** December 29, 2026 (v1.1.0)
 
 `docs/HANDOFF.md` is the August 2026 handoff. It is kept for its design history and is out of date.
 
 ## What this is
 
-A local-first PWA for family caregivers: React, TypeScript, Vite 8, Tailwind 4. Records are encrypted with AES-256-GCM in `localStorage`. There is no backend. GitHub Pages serves it from `/family-care-hub/`, and every push to `main` deploys.
+A local-first PWA for family caregivers: React, TypeScript, Vite 8, Tailwind 4. Records are encrypted with AES-256-GCM in `localStorage`; photos are encrypted separately in IndexedDB. In memory, photos sit inline on each record. `src/services/recordPhotos.ts` splits them out on save and puts them back on unlock. There is no backend. GitHub Pages serves it from `/family-care-hub/`, and every push to `main` deploys.
 
 ## Commands
 
@@ -32,6 +32,9 @@ Node 22.12 or later is required. `.github/workflows/ci.yml` runs lint, tests and
 7. **The emergency text must say when something is missing or cut.** Silence could be read as "no allergies".
 8. **The Terms page must stay true of the code.** Revise it before enabling cloud sync.
 
+9. **Store photos before the records that name them, and delete them after.** A photo that cannot be read keeps its id and never blocks the medical text.
+10. **Backups must include photos** (`fch_photos`) and must report any they could not read.
+
 ## Cloud sync: built, not ready, disabled
 
 `VITE_GOOGLE_CLIENT_ID` is not passed in `deploy.yml`, so the release does not offer sync. Fix these before enabling it:
@@ -43,7 +46,6 @@ Node 22.12 or later is required. `.github/workflows/ci.yml` runs lint, tests and
 
 ## Possible next steps
 
-- Move photos to IndexedDB, which removes the 5 MB limit.
 - Make the Android back button move between screens. It currently leaves the app.
 - Support a longer PIN or passphrase.
 - Commission an independent security review.

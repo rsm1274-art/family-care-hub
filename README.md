@@ -87,7 +87,8 @@ implement is not listed.
 
 ### Encryption at rest
 - Records are encrypted with **AES-256-GCM** before being written to
-  `localStorage`.
+  `localStorage`. Each photo is encrypted the same way and stored in IndexedDB,
+  which has far more room.
 - A random 256-bit data key encrypts your records. That key is itself
   encrypted twice over: once with a key derived from your PIN, once with a key
   derived from your recovery code. Key derivation is **PBKDF2-SHA256 at 600,000
@@ -146,8 +147,8 @@ implement is not listed.
 - **Losing the device.** Your records exist only here. Export an encrypted
   backup and keep it somewhere else; that is the only disaster recovery
   available.
-- **Running out of space.** Browsers allow about 5 MB per site. Photos are
-  scaled down to fit more, and the app warns you when a change could not be saved.
+- **Running out of space.** Photos are limited by the free space the browser
+  allows on your device. The app warns you when a change could not be saved.
 - **Losing both the PIN and the recovery code.** The data is then unrecoverable,
   by design. That is the cost of nobody else holding your key.
 - **Someone who has both your device and your PIN.** A 6-digit PIN is short on

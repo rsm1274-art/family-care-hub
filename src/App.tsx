@@ -20,6 +20,8 @@ import { RecoveryCodeModal } from './components/RecoveryCodeModal';
 import { RecoverAccess } from './components/RecoverAccess';
 import { buildShareExport, applyShareImport, isShareExport, downloadOrShareFile } from './services/shareExport';
 import { buildBackup } from './services/backup';
+import { clearPhotos } from './services/photoStore';
+import { attachPhotos, detachPhotos, forgetPhotos, photosCommitted, referencedPhotoIds } from './services/recordPhotos';
 import { loadSettings, saveSettings } from './services/settingsStorage';
 import {
   eraseAllData, LAST_BACKUP_KEY, RECORD_KEYS, STORAGE_KEY_DOCS, STORAGE_KEY_MEDS, STORAGE_KEY_PEOPLE,
@@ -61,6 +63,7 @@ const App: React.FC = () => {
   const [persistentStorageGranted, setPersistentStorageGranted] = useState(false);
   const [backupReminder, setBackupReminder] = useState<string | null>(null);
   const [saveFailed, setSaveFailed] = useState(false);
+  const [photosUnavailable, setPhotosUnavailable] = useState(0);
   const [cloudConnected, setCloudConnected] = useState(false);
   const [cloudSyncing, setCloudSyncing] = useState(false);
   const [showJoinVault, setShowJoinVault] = useState(false);
@@ -135,8 +138,9 @@ const App: React.FC = () => {
     pendingSave.current = (async () => {
       try {
         const sealedPeople = await sealSecure(people);
-        const sealedMeds = await sealSecure(medications);
-        const sealedDocs = await sealSecure(documents);
+        const stored = await detachPhotos({ medications, documents });
+        const sealedMeds = await sealSecure(stored.medications);
+        const sealedDocs = await sealSecure(stored.documents);
 
         // Superseded by a newer save, or unmounted mid-encrypt. Writing now
         // would put stale ciphertext on disk under a key that may no longer
@@ -146,18 +150,19 @@ const App: React.FC = () => {
         commitSealed(STORAGE_KEY_PEOPLE, sealedPeople);
         commitSealed(STORAGE_KEY_MEDS, sealedMeds);
         commitSealed(STORAGE_KEY_DOCS, sealedDocs);
+        photosCommitted(stored.photoIds);
         savedRecords.current = { people, medications, documents };
         setSaveFailed(false);
 
-        // Best-effort: the linked cloud folder holds the same ciphertext that
-        // just landed in localStorage. A failed push leaves this device's
+        // Best-effort. Cloud copies keep photos inline, because the other
+        // device has no access to this one's photo storage. A failed push leaves this device's
         // copy intact and is retried on the next edit.
         if (cloudSync.isConnected()) {
           cloudSync
             .pushAll({
               [STORAGE_KEY_PEOPLE]: sealedPeople,
-              [STORAGE_KEY_MEDS]: sealedMeds,
-              [STORAGE_KEY_DOCS]: sealedDocs,
+              [STORAGE_KEY_MEDS]: await sealSecure(medications),
+              [STORAGE_KEY_DOCS]: await sealSecure(documents),
             })
             .then(() => setLastCloudSync(new Date().toISOString()))
             .catch((e) => {
@@ -182,6 +187,7 @@ const App: React.FC = () => {
   const lockNow = useCallback(() => {
     saveGeneration.current++; // drops any save still encrypting
     cryptoService.lock();
+    forgetPhotos();
     savedRecords.current = null;
     setDialog(null);
     setShowSharePicker(false);
@@ -222,11 +228,16 @@ const App: React.FC = () => {
     return () => window.removeEventListener('storage', onStorage);
   }, [lockNow]);
 
-  const handleErase = () => {
+  const handleErase = async () => {
     const answer = window.prompt(
       'This permanently deletes every record, photo and key on this device. It cannot be undone.\n\nType ERASE to continue.',
     );
     if (answer?.trim().toUpperCase() !== 'ERASE') return;
+    await pendingSave.current;
+    // Before locking: once the setup screen shows, someone could start a restore
+    // that this would then wipe. If it fails, what remains is ciphertext whose
+    // key is erased next.
+    await clearPhotos().catch((e) => console.error('Could not clear photos', e));
     lockNow();
     eraseAllData();
     window.location.reload();
@@ -260,6 +271,7 @@ const App: React.FC = () => {
   // vault but a still-locked view.
   const loadRecords = async (): Promise<boolean> => {
     let loaded: Records;
+    let photosNeedMoving: boolean;
 
     // Pull whatever another caregiver's device has written since this device
     // last synced, before decrypting -- otherwise a stale local copy would
@@ -279,11 +291,14 @@ const App: React.FC = () => {
     const allSealed = RECORD_KEYS.every((key) => isEncrypted(localStorage.getItem(key) ?? ''));
 
     try {
-      loaded = {
-        people: await loadSecure<Person[]>(STORAGE_KEY_PEOPLE, []),
+      const people = await loadSecure<Person[]>(STORAGE_KEY_PEOPLE, []);
+      const attached = await attachPhotos({
         medications: await loadSecure<Medication[]>(STORAGE_KEY_MEDS, []),
         documents: await loadSecure<Document[]>(STORAGE_KEY_DOCS, []),
-      };
+      });
+      loaded = { people, medications: attached.medications, documents: attached.documents };
+      photosNeedMoving = attached.hasInline;
+      setPhotosUnavailable(attached.unavailable);
     } catch (e) {
       // Do NOT fall through to the dashboard with empty lists: the save effect
       // would immediately overwrite intact records with them. Stay locked.
@@ -300,7 +315,7 @@ const App: React.FC = () => {
     }
 
     // With sync on, always save once so a newly linked folder gets a copy.
-    savedRecords.current = allSealed && !cloudSync.isConnected() ? loaded : null;
+    savedRecords.current = allSealed && !photosNeedMoving && !cloudSync.isConnected() ? loaded : null;
     setState(prev => ({ ...prev, view: ViewState.DASHBOARD, ...loaded }));
     return true;
   };
@@ -318,10 +333,12 @@ const App: React.FC = () => {
     await pendingSave.current;
     // The backup is a copy of what is on disk, which is missing the failed edit.
     if (saveFailed && !window.confirm('Your latest changes are not saved, so this backup will not include them. Continue?')) return;
+    const { backup, missingPhotos } = await buildBackup(referencedPhotoIds());
+    if (missingPhotos > 0 && !window.confirm(`${missingPhotos} photo(s) could not be read and will not be in this backup. Continue?`)) return;
     const date = new Date().toISOString().slice(0, 10);
     const outcome = await downloadOrShareFile(
       `FamilyCare_Backup_${date}.json`,
-      JSON.stringify(buildBackup(), null, 2),
+      JSON.stringify(backup, null, 2),
       'application/json',
       'Family Care Hub Encrypted Backup'
     );
@@ -535,7 +552,10 @@ const App: React.FC = () => {
     setState(prev => ({
       ...prev,
       medications: id
-        ? prev.medications.map(m => (m.id === id ? { ...m, ...input } : m))
+        ? prev.medications.map(m => (m.id === id
+          // A new photo replaces one that could not be loaded.
+          ? { ...m, ...input, labelPhotoId: input.labelPhotoData ? undefined : m.labelPhotoId }
+          : m))
         : [...prev.medications, { id: crypto.randomUUID(), personId, ...input }],
     }));
     setBackupReminder(id ? 'Medication updated. Backup recommended.' : 'Medication added. Backup recommended.');
@@ -595,6 +615,18 @@ const App: React.FC = () => {
               <X className="w-4 h-4" />
             </button>
           </div>
+        </div>
+      )}
+
+      {photosUnavailable > 0 && state.view !== ViewState.LOCKED && (
+        <div role="status" className="bg-surface border border-amber-500/40 shadow-2xl rounded-2xl p-4 flex items-center justify-between gap-3">
+          <AlertTriangle className="w-5 h-5 text-amber-500 shrink-0" />
+          <p className="text-sm font-semibold text-mainText">
+            {photosUnavailable} photo(s) could not be loaded. Your other records are complete. Lock and unlock to try again.
+          </p>
+          <button onClick={() => setPhotosUnavailable(0)} className="p-1.5 text-mutedText hover:text-mainText shrink-0" aria-label="Dismiss">
+            <X className="w-4 h-4" />
+          </button>
         </div>
       )}
 

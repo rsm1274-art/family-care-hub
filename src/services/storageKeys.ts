@@ -15,7 +15,7 @@ export const LAST_BACKUP_KEY = 'fch_last_backup';
 export const ownedKeys = (): string[] =>
   Object.keys(localStorage).filter((key) => key.startsWith('fch_') || VAULT_KEYS.includes(key));
 
-/** Permanently removes the vault, records and settings from this device. */
+/** Removes the vault, records and settings. Photos are separate: see clearPhotos. */
 export const eraseAllData = (): void => {
   for (const key of ownedKeys()) localStorage.removeItem(key);
 };
