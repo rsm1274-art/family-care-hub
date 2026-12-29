@@ -7,6 +7,8 @@ interface ImportMetaEnv {
    * offered. See README.md for setup.
    */
   readonly VITE_GOOGLE_CLIENT_ID?: string;
+  /** Browser API key for Google's file picker. Sync needs both. */
+  readonly VITE_GOOGLE_API_KEY?: string;
 }
 
 interface ImportMeta {

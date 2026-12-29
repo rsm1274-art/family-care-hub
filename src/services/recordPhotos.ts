@@ -88,7 +88,7 @@ export const photosCommitted = (photoIds: string[]): void => {
 };
 
 /**
- * Puts photos back on the records after an unlock. A photo that cannot be read
+ * Puts photos back on the records. Call adopt() on the result to use it. A photo that cannot be read
  * keeps its id and is counted in `unavailable`: the medical text must open even
  * then, and the next save must not drop the reference.
  */
@@ -107,14 +107,12 @@ export const attachPhotos = async (records: PhotoRecords) => {
     console.error('Photo storage could not be read', e);
   }
 
-  forgetPhotos();
-  referenced = [...new Set(ids)];
+  const photoIds = [...new Set(ids)];
   const photos = new Map<string, string>();
   for (const [id, value] of Object.entries(sealed)) {
     try {
       const photo = await cryptoService.decrypt(value);
       photos.set(id, photo);
-      known.set(photo, { id, stored: Promise.resolve(true) });
     } catch (e) {
       console.error('A photo could not be decrypted', e);
     }
@@ -131,6 +129,15 @@ export const attachPhotos = async (records: PhotoRecords) => {
     }),
     /** True for records saved before v1.1, which need one save to move their photos. */
     hasInline,
-    unavailable: referenced.filter((id) => !photos.has(id)).length,
+    unavailable: photoIds.filter((id) => !photos.has(id)).length,
+    /**
+     * Makes these the current photos. Separate, and synchronous, so a sync can
+     * switch records and photos in one step or abandon both. Photos that only
+     * the previous records used are deleted.
+     */
+    adopt: () => {
+      for (const [id, photo] of photos) known.set(photo, { id, stored: Promise.resolve(true) });
+      photosCommitted(photoIds);
+    },
   };
 };

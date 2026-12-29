@@ -1,12 +1,13 @@
 import React from 'react';
+import { syncAvailable } from '../services/sync/config';
 
 interface TermsProps {
   onBack: () => void;
 }
 
 // This component renders the Terms of Service and Privacy Statement.
-// Keep every statement here true of the code. If cloud sync is enabled for a
-// deployment, the local-only and no-transfer sections must be revised first.
+// Keep every statement here true of the code. Wording that depends on Google
+// Drive sync switches on syncAvailable.
 const Terms: React.FC<TermsProps> = ({ onBack }) => {
   return (
     <div className="min-h-screen bg-gray-50 p-4 sm:p-8">
@@ -50,10 +51,10 @@ const Terms: React.FC<TermsProps> = ({ onBack }) => {
           <h3 className="text-xl font-semibold text-gray-700 mt-6 mb-2">2. The Nature of the Service</h3>
           <ul className="list-disc list-inside space-y-2 pl-5 text-gray-700 leading-relaxed">
             <li>
-              <span className="font-medium">Local Storage Only:</span> The Service is a single-page web application designed to run entirely on your local device (computer, tablet, or smartphone). Personal and medical information you enter is encrypted and stored in the local storage of your web browser. It leaves your device only when you export it.
+              <span className="font-medium">Local Storage Only:</span> The Service is a single-page web application designed to run entirely on your local device (computer, tablet, or smartphone). Personal and medical information you enter is encrypted and stored in the local storage of your web browser. It leaves your device only when you export it{syncAvailable && ' or turn on Google Drive sync'}.
             </li>
             <li>
-              <span className="font-medium">No Server-Side Communication:</span> The Service is explicitly designed not to transmit any user data, personal information, or medical records to our servers, third-party servers, or any external network location. We do not have access to, nor do we store, any of your data.
+              <span className="font-medium">No Server-Side Communication:</span> We operate no servers that receive your data. {syncAvailable ? 'If you turn on Google Drive sync, the Service sends encrypted records to Google Drive, in an account you choose. Otherwise it' : 'The Service'} does not transmit personal information or medical records to any external network location. We do not have access to, nor do we store, any of your data.
             </li>
           </ul>
 
@@ -85,6 +86,15 @@ const Terms: React.FC<TermsProps> = ({ onBack }) => {
           <p className="mb-4 text-gray-700 leading-relaxed">
             Two features produce information that is not encrypted: the Emergency Info QR code and the "Share with Family" file. Anyone who scans the code or opens the file can read it. You decide who receives them.
           </p>
+
+          {syncAvailable && (
+            <>
+              <h4 className="text-lg font-medium text-gray-700 mt-4 mb-1">E. Google Drive Sync</h4>
+              <p className="mb-4 text-gray-700 leading-relaxed">
+                Sync is optional and off until you connect an account. You choose which caregivers to invite, and each one can read, change, and delete all synced records. If you stop sharing the Drive folder with someone, they receive no further changes but keep the records already on their device. When two caregivers change the same detail, the Service keeps one value or combines them and asks you to check it. You are responsible for confirming that the result is correct.
+              </p>
+            </>
+          )}
 
           <h3 className="text-xl font-semibold text-gray-700 mt-6 mb-2">4. Disclaimer of Warranties</h3>
           <p className="mb-4 text-gray-700 leading-relaxed">
@@ -121,16 +131,16 @@ const Terms: React.FC<TermsProps> = ({ onBack }) => {
 
           <h3 className="text-xl font-semibold text-gray-700 mt-6 mb-2">1. Data Collection and Storage Policy</h3>
           <p className="mb-2 text-gray-700 leading-relaxed font-medium">
-            We do not collect or transmit your Personal Information or Health Information.
+            We do not collect your Personal Information or Health Information.
           </p>
           <h4 className="text-lg font-medium text-gray-700 mt-4 mb-1">A. Local Storage Only</h4>
           <p className="mb-2 text-gray-700 leading-relaxed">
-            The core function of Family Care Hub is to store personal data and sensitive medical information. This data is stored exclusively on your local device (e.g., your computer's browser storage, device file system) and the application never transmits it to any external server. If you export a backup or share file, you choose where that file goes.
+            The core function of Family Care Hub is to store personal data and sensitive medical information. This data is stored exclusively on your local device (e.g., your computer's browser storage, device file system) {syncAvailable ? 'and the application transmits it only if you turn on Google Drive sync, described below.' : 'and the application never transmits it to any external server.'} If you export a backup or share file, you choose where that file goes.
           </p>
           <h4 className="text-lg font-medium text-gray-700 mt-4 mb-1">B. Definition of No-Transfer</h4>
           <ul className="list-disc list-inside space-y-2 pl-5 text-gray-700 leading-relaxed">
             <li>
-              <span className="font-medium">No Information is Transferred:</span> We do not collect, capture, transmit, share, sell, or otherwise transfer any personal identifying information, health information, or usage statistics to any network server.
+              <span className="font-medium">No Information is Transferred:</span> We do not collect, capture, share, or sell any personal identifying information, health information, or usage statistics.
             </li>
             <li>
               <span className="font-medium">No Third-Party Analytics:</span> The application does not utilize third-party analytics services (e.g., Google Analytics, etc.) that would require transferring your IP address or usage data.
@@ -142,13 +152,22 @@ const Terms: React.FC<TermsProps> = ({ onBack }) => {
             GitHub Pages delivers the application's code to your browser. Like any web host, GitHub may log your IP address when you load or update the application. Those requests contain none of the information you enter.
           </p>
 
+          {syncAvailable && (
+            <>
+              <h4 className="text-lg font-medium text-gray-700 mt-4 mb-1">D. Google Drive Sync</h4>
+              <p className="mb-2 text-gray-700 leading-relaxed">
+                If you turn on sync, your device encrypts your records and photos and stores them in Google Drive. Google does not receive the key and cannot read them. Google can see your account, the file names, their size, when they change, and who has access. Google's own privacy policy covers that information. The application requests access only to files it creates or that you select.
+              </p>
+            </>
+          )}
+
           <h3 className="text-xl font-semibold text-gray-700 mt-6 mb-2">2. Your Control Over Data</h3>
           <p className="mb-2 text-gray-700 leading-relaxed">
-            Since the data resides solely on your device, you are the exclusive controller of that data.
+            {syncAvailable ? 'Your data resides on your device and, if you turn on sync, in Google Drive accounts you choose. You' : 'Since the data resides solely on your device, you'} are the exclusive controller of that data.
           </p>
           <ul className="list-disc list-inside space-y-1 pl-10 text-gray-700 leading-relaxed">
             <li><span className="font-medium">Access and Modification:</span> You can access, modify, and delete your information through the application interface.</li>
-            <li><span className="font-medium">Deletion:</span> Using "Erase All Data" in Settings, clearing your browser's data/cache, or deleting the files associated with the Service will permanently erase your data.</li>
+            <li><span className="font-medium">Deletion:</span> Using "Erase All Data" in Settings, clearing your browser's data/cache, or deleting the files associated with the Service will permanently erase your data from this device.{syncAvailable && ' If you use sync, also delete the "Family Care Hub Data" folder from Google Drive.'}</li>
           </ul>
 
           <h3 className="text-xl font-semibold text-gray-700 mt-6 mb-2">3. Data Security and Responsibility</h3>

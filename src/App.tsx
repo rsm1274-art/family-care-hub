@@ -27,10 +27,13 @@ import {
   eraseAllData, LAST_BACKUP_KEY, RECORD_KEYS, STORAGE_KEY_DOCS, STORAGE_KEY_MEDS, STORAGE_KEY_PEOPLE,
 } from './services/storageKeys';
 import { VAULT_STORAGE_KEY } from './services/vaultTypes';
-import { cloudSync, INVITE_FILE_NAME } from './services/cloudSync/syncService';
-import { createGoogleDriveProvider } from './services/cloudSync/googleDrive';
+import { absorb, toRecords, type Conflict, type StoredRecords } from './services/sync/replica';
+import { loadSyncState, readLink, SYNC_STATE_KEY, type SyncState } from './services/sync/syncEngine';
+import { syncAvailable } from './services/sync/config';
+import { useDriveSync, type SyncRoundHost } from './useDriveSync';
 import { JoinVaultModal } from './components/JoinVaultModal';
 import { InviteCodeModal } from './components/InviteCodeModal';
+import { SyncReview } from './components/SyncReview';
 import { useAutoLock } from './useAutoLock';
 import { useBackLayer } from './useBackLayer';
 
@@ -65,13 +68,12 @@ const App: React.FC = () => {
   const [backupReminder, setBackupReminder] = useState<string | null>(null);
   const [saveFailed, setSaveFailed] = useState(false);
   const [photosUnavailable, setPhotosUnavailable] = useState(0);
-  const [cloudConnected, setCloudConnected] = useState(false);
-  const [cloudSyncing, setCloudSyncing] = useState(false);
   const [showJoinVault, setShowJoinVault] = useState(false);
   const [inviteCode, setInviteCode] = useState<string | null>(null);
-  const [lastCloudSync, setLastCloudSync] = useState<string | null>(null);
   const [showSharePicker, setShowSharePicker] = useState(false);
-  const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  // Counts saves, so a sync can follow each one.
+  const [saveCount, setSaveCount] = useState(0);
+  const [syncNotes, setSyncNotes] = useState<Pick<SyncState, 'conflicts' | 'revived'>>({ conflicts: [], revived: [] });
 
   // Check persistent storage status on mount
   useEffect(() => {
@@ -124,6 +126,15 @@ const App: React.FC = () => {
   // and must not re-encrypt every photo or overwrite a newer copy.
   const savedRecords = useRef<Records | null>(null);
 
+  // Edit history for merging with other caregivers. Null unless sync is on.
+  const syncState = useRef<SyncState | null>(null);
+  // Raised when notes are dismissed, so a sync already running cannot restore them.
+  const notesGeneration = useRef(0);
+  const applySyncState = (next: SyncState | null) => {
+    syncState.current = next;
+    setSyncNotes({ conflicts: next?.conflicts ?? [], revived: next?.revived ?? [] });
+  };
+
   // Persist data changes when unlocked. Writing only after everything is sealed
   // keeps people, medications and documents from diverging on a mid-save failure.
   useEffect(() => {
@@ -142,6 +153,14 @@ const App: React.FC = () => {
         const stored = await detachPhotos({ medications, documents });
         const sealedMeds = await sealSecure(stored.medications);
         const sealedDocs = await sealSecure(stored.documents);
+        // Stamps the edit now, so an offline change keeps its real time.
+        const nextSync = syncState.current && {
+          ...syncState.current,
+          replica: absorb(syncState.current.replica, {
+            people, medications: stored.medications, documents: stored.documents,
+          }),
+        };
+        const sealedSync = nextSync && (await sealSecure(nextSync));
 
         // Superseded by a newer save, or unmounted mid-encrypt. Writing now
         // would put stale ciphertext on disk under a key that may no longer
@@ -151,26 +170,15 @@ const App: React.FC = () => {
         commitSealed(STORAGE_KEY_PEOPLE, sealedPeople);
         commitSealed(STORAGE_KEY_MEDS, sealedMeds);
         commitSealed(STORAGE_KEY_DOCS, sealedDocs);
+        if (nextSync && sealedSync) {
+          commitSealed(SYNC_STATE_KEY, sealedSync);
+          // Notes may have been dismissed while this was encrypting.
+          syncState.current = { ...nextSync, conflicts: syncState.current?.conflicts ?? [], revived: syncState.current?.revived ?? [] };
+        }
         photosCommitted(stored.photoIds);
         savedRecords.current = { people, medications, documents };
         setSaveFailed(false);
-
-        // Best-effort. Cloud copies keep photos inline, because the other
-        // device has no access to this one's photo storage. A failed push leaves this device's
-        // copy intact and is retried on the next edit.
-        if (cloudSync.isConnected()) {
-          cloudSync
-            .pushAll({
-              [STORAGE_KEY_PEOPLE]: sealedPeople,
-              [STORAGE_KEY_MEDS]: await sealSecure(medications),
-              [STORAGE_KEY_DOCS]: await sealSecure(documents),
-            })
-            .then(() => setLastCloudSync(new Date().toISOString()))
-            .catch((e) => {
-              console.error('Cloud sync push failed', e);
-              setSyncNotice("Couldn't sync your latest changes to Google Drive. They're saved on this device and will sync once the connection is working again.");
-            });
-        }
+        setSaveCount((count) => count + 1);
       } catch (e) {
         // Usually the browser's storage limit. The screen still shows the edit,
         // so the user has to be told it will not survive a lock or reload.
@@ -190,6 +198,8 @@ const App: React.FC = () => {
     cryptoService.lock();
     forgetPhotos();
     savedRecords.current = null;
+    syncState.current = null;
+    setSyncNotes({ conflicts: [], revived: [] });
     setDialog(null);
     setShowSharePicker(false);
     setBackupReminder(null);
@@ -274,29 +284,18 @@ const App: React.FC = () => {
     let loaded: Records;
     let photosNeedMoving: boolean;
 
-    // Pull whatever another caregiver's device has written since this device
-    // last synced, before decrypting -- otherwise a stale local copy would
-    // look authoritative and the next save would push it back over theirs.
-    if (cloudSync.isConnected()) {
-      try {
-        await cloudSync.pullNewer(RECORD_KEYS);
-        setLastCloudSync(new Date().toISOString());
-      } catch (e) {
-        console.error('Cloud sync pull failed', e);
-        setSyncNotice("Couldn't check Google Drive for other caregivers' updates. Showing what's saved on this device.");
-      }
-    }
-
     // False when something is missing or still plaintext, so the save effect
     // writes it in encrypted form.
     const allSealed = RECORD_KEYS.every((key) => isEncrypted(localStorage.getItem(key) ?? ''));
 
     try {
       const people = await loadSecure<Person[]>(STORAGE_KEY_PEOPLE, []);
-      const attached = await attachPhotos({
-        medications: await loadSecure<Medication[]>(STORAGE_KEY_MEDS, []),
-        documents: await loadSecure<Document[]>(STORAGE_KEY_DOCS, []),
-      });
+      const medications = await loadSecure<Medication[]>(STORAGE_KEY_MEDS, []);
+      const documents = await loadSecure<Document[]>(STORAGE_KEY_DOCS, []);
+      const link = readLink();
+      applySyncState(link && (await loadSyncState(link, { people, medications, documents })));
+      const attached = await attachPhotos({ medications, documents });
+      attached.adopt();
       loaded = { people, medications: attached.medications, documents: attached.documents };
       photosNeedMoving = attached.hasInline;
       setPhotosUnavailable(attached.unavailable);
@@ -315,8 +314,7 @@ const App: React.FC = () => {
       return false;
     }
 
-    // With sync on, always save once so a newly linked folder gets a copy.
-    savedRecords.current = allSealed && !photosNeedMoving && !cloudSync.isConnected() ? loaded : null;
+    savedRecords.current = allSealed && !photosNeedMoving ? loaded : null;
     setState(prev => ({ ...prev, view: ViewState.DASHBOARD, ...loaded }));
     return true;
   };
@@ -452,74 +450,117 @@ const App: React.FC = () => {
     setState(prev => ({ ...prev, settings }));
   };
 
-  // --- CLOUD SYNC (bring-your-own-storage; no server of ours involved) ---
-  const handleConnectGoogleDrive = async () => {
-    const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
-    if (!clientId) {
-      alert('Cloud sync is not configured for this deployment.');
-      return;
-    }
-    setCloudSyncing(true);
+  // --- SYNC (through the caregivers' own Google Drive; no server of ours) ---
+  const loadStoredRecords = async (): Promise<StoredRecords> => ({
+    people: await loadSecure<Person[]>(STORAGE_KEY_PEOPLE, []),
+    medications: await loadSecure<Medication[]>(STORAGE_KEY_MEDS, []),
+    documents: await loadSecure<Document[]>(STORAGE_KEY_DOCS, []),
+  });
+
+  const beginSyncRound = async (): Promise<SyncRoundHost | null> => {
+    await pendingSave.current;
+    const started = syncState.current;
+    // After a failed save the disk is behind the screen. Do not spread that.
+    if (!started || saveFailed || !cryptoService.isUnlocked()) return null;
+    const generation = saveGeneration.current;
+    const notes = notesGeneration.current;
+    // Normally a no-op: each save already recorded its changes.
+    const replica = absorb(started.replica, await loadStoredRecords());
+
+    const commit = async (next: SyncState, recordsChanged: boolean): Promise<boolean> => {
+      const sealedSync = await sealSecure(next);
+      const stale = () =>
+        generation !== saveGeneration.current || notes !== notesGeneration.current || !cryptoService.isUnlocked();
+
+      if (!recordsChanged) {
+        if (stale()) return false;
+        commitSealed(SYNC_STATE_KEY, sealedSync);
+        applySyncState(next);
+        return true;
+      }
+
+      const records = toRecords(next.replica.items);
+      const sealed = {
+        [STORAGE_KEY_PEOPLE]: await sealSecure(records.people),
+        [STORAGE_KEY_MEDS]: await sealSecure(records.medications),
+        [STORAGE_KEY_DOCS]: await sealSecure(records.documents),
+      };
+      const attached = await attachPhotos(records);
+      // From here on nothing is awaited, so no edit can land in between. An open
+      // form still holds the old values and would write them back when saved.
+      if (stale() || formOpen.current) return false;
+      for (const [key, value] of Object.entries(sealed)) commitSealed(key, value);
+      commitSealed(SYNC_STATE_KEY, sealedSync);
+      attached.adopt();
+      const loaded = { people: records.people, medications: attached.medications, documents: attached.documents };
+      savedRecords.current = loaded;
+      setPhotosUnavailable(attached.unavailable);
+      applySyncState(next);
+      setState(prev => {
+        const personGone = prev.view === ViewState.PERSON_DETAIL && !loaded.people.some(p => p.id === prev.activePersonId);
+        return { ...prev, ...loaded, ...(personGone && { view: ViewState.DASHBOARD, activePersonId: null }) };
+      });
+      return true;
+    };
+    return { state: { ...started, replica }, commit };
+  };
+
+  const handleLinked = async () => {
+    await pendingSave.current;
+    const link = readLink();
+    if (!link) return;
+    applySyncState(await loadSyncState(link, await loadStoredRecords()));
+  };
+
+  const formIsOpen = dialog !== null;
+  const formOpen = useRef(false);
+  useEffect(() => {
+    formOpen.current = formIsOpen;
+  }, [formIsOpen]);
+
+  const sync = useDriveSync({
+    unlocked: state.view !== ViewState.LOCKED,
+    dialogOpen: formIsOpen,
+    saveCount,
+    beginRound: beginSyncRound,
+    onLinked: handleLinked,
+    onUnlinked: () => applySyncState(null),
+  });
+
+  // Removes notes the user has dealt with, keeping any others. The in-memory part
+  // is synchronous, so an edit made right after this saves the shorter list.
+  const keepSyncNotes = async (conflicts: Conflict[], revived: string[]) => {
+    if (!syncState.current) return;
+    notesGeneration.current++;
+    applySyncState({ ...syncState.current, conflicts, revived });
     try {
-      await cloudSync.connect(createGoogleDriveProvider(clientId));
-      setCloudConnected(true);
-      // A vault opened on another device may have moved on since this one
-      // last saw it; pull that in immediately rather than waiting for the
-      // next unlock.
-      if (cryptoService.isUnlocked()) await loadRecords();
+      await pendingSave.current;
+      const latest: SyncState | null = syncState.current;
+      const sealed = await sealSecure(latest);
+      if (latest && syncState.current === latest) commitSealed(SYNC_STATE_KEY, sealed);
     } catch (e) {
-      console.error('Google Drive connection failed', e);
-      setSyncNotice('Could not connect to Google Drive. Please try again.');
-    } finally {
-      setCloudSyncing(false);
+      console.error('Could not save sync notes', e);
     }
   };
 
-  const handleDisconnectCloud = async () => {
-    await cloudSync.disconnect();
-    setCloudConnected(false);
+  const handleUseOther = (conflict: Conflict) => {
+    void keepSyncNotes(syncNotes.conflicts.filter(c => c !== conflict), syncNotes.revived);
+    const change = <T extends { id: string }>(records: T[]): T[] =>
+      records.map(r => (r.id === conflict.id ? { ...r, [conflict.field]: conflict.other } : r));
+    setState(prev => ({ ...prev, [conflict.collection]: change<{ id: string }>(prev[conflict.collection]) }));
   };
 
-  // Wraps the live DEK with a fresh one-time code and drops it in the shared
-  // Drive folder for a new caregiver's joinWithInvite to pick up. Shown once,
-  // like the recovery code -- it is not saved anywhere in this app either.
-  const handleInviteCaregiver = async (): Promise<void> => {
-    const provider = cloudSync.getProvider();
-    if (!provider) {
-      setSyncNotice('Connect Google Drive first.');
-      return;
-    }
-    try {
-      const { code, slot } = await cryptoService.createInvite();
-      await provider.writeFile(INVITE_FILE_NAME, JSON.stringify(slot));
-      setInviteCode(code);
-    } catch (e) {
-      console.error('Failed to create invite', e);
-      setSyncNotice('Could not create an invite. Please try again.');
-    }
+  const handleInviteCaregiver = async () => {
+    const code = await sync.createInvite();
+    if (code) setInviteCode(code);
   };
 
-  // Reads the invite left by handleInviteCaregiver above and joins this
-  // device to that same DEK -- from here on this device's ciphertext is
-  // decryptable by every other caregiver on the shared folder, and theirs by
-  // this one. The invite is then deleted so it cannot be replayed by anyone
-  // who later gets both the folder and the (out-of-band) code -- best-effort,
-  // since a failed delete still leaves the vault correctly joined.
   const handleJoinVault = async (code: string, pin: string): Promise<string | null> => {
-    const provider = cloudSync.getProvider();
-    if (!provider) return 'Connect Google Drive first.';
-    try {
-      const raw = await provider.readFile(INVITE_FILE_NAME);
-      if (!raw) return 'No invite found in the connected Drive folder.';
-      const slot = JSON.parse(raw);
-      setRecoveryCode(await cryptoService.joinWithInvite(slot, code, pin));
-      setShowJoinVault(false);
-      provider.deleteFile(INVITE_FILE_NAME).catch((e) => console.error('Failed to retire invite', e));
-      return null;
-    } catch (e) {
-      console.error('Join vault failed', e);
-      return 'That invite code was not accepted.';
-    }
+    const result = await sync.join(code, pin);
+    if ('error' in result) return result.error;
+    setShowJoinVault(false);
+    setRecoveryCode(result.recoveryCode);
+    return null;
   };
 
   // --- Record editing ---
@@ -637,12 +678,18 @@ const App: React.FC = () => {
         </div>
       )}
 
-      {syncNotice && (
+      {sync.linked && state.view !== ViewState.LOCKED && state.view !== ViewState.SETTINGS && (!sync.connected || sync.error) && (
         <div role="status" className="bg-surface border border-amber-500/40 shadow-2xl rounded-2xl p-4 flex items-center justify-between gap-3">
           <CloudOff className="w-5 h-5 text-amber-500 shrink-0" />
-          <p className="text-sm font-semibold text-mainText">{syncNotice}</p>
-          <button onClick={() => setSyncNotice(null)} className="p-1.5 text-mutedText hover:text-mainText shrink-0" aria-label="Dismiss">
-            <X className="w-4 h-4" />
+          <p className="flex-1 text-sm font-semibold text-mainText">
+            {sync.connected ? sync.error : 'Sync is paused. Reconnect to share changes.'}
+          </p>
+          <button
+            onClick={() => (sync.connected ? sync.syncNow() : void sync.connect())}
+            disabled={sync.busy}
+            className="px-3 py-1.5 bg-accent text-white rounded-lg text-xs font-bold shrink-0 disabled:opacity-60"
+          >
+            {sync.connected ? 'Retry' : 'Reconnect'}
           </button>
         </div>
       )}
@@ -665,13 +712,12 @@ const App: React.FC = () => {
           onUnlock={handleUnlock}
           onForgotPin={() => setShowRecovery(true)}
           onJoinVault={() => setShowJoinVault(true)}
-          cloudSyncAvailable={Boolean(import.meta.env.VITE_GOOGLE_CLIENT_ID)}
+          cloudSyncAvailable={syncAvailable}
         />
         {showJoinVault && (
           <JoinVaultModal
-            cloudConnected={cloudConnected}
-            cloudSyncing={cloudSyncing}
-            onConnectGoogleDrive={handleConnectGoogleDrive}
+            busy={sync.busy}
+            onChooseFiles={sync.chooseFiles}
             onJoin={handleJoinVault}
             onCancel={() => setShowJoinVault(false)}
           />
@@ -738,13 +784,8 @@ const App: React.FC = () => {
           onImportShare={handleImportShare}
           importingShare={importingShare}
           persistentStorageGranted={persistentStorageGranted}
-          cloudSyncAvailable={Boolean(import.meta.env.VITE_GOOGLE_CLIENT_ID)}
-          cloudConnected={cloudConnected}
-          cloudSyncing={cloudSyncing}
-          onConnectGoogleDrive={handleConnectGoogleDrive}
-          onDisconnectCloud={handleDisconnectCloud}
-          onInviteCaregiver={handleInviteCaregiver}
-          lastCloudSync={lastCloudSync}
+          sync={syncAvailable ? sync : null}
+          onInviteCaregiver={() => void handleInviteCaregiver()}
         />
       )}
 
@@ -774,6 +815,16 @@ const App: React.FC = () => {
         <EmergencyInfo person={activePerson} medications={state.medications} onClose={closeDialog} />
       )}
       {dialog?.kind === 'image' && <ImageViewer image={dialog.image} onClose={closeDialog} />}
+
+      {!dialog && !showSharePicker && syncNotes.conflicts.length + syncNotes.revived.length > 0 && (
+        <SyncReview
+          conflicts={syncNotes.conflicts}
+          revived={syncNotes.revived}
+          records={state}
+          onUseOther={handleUseOther}
+          onDone={() => void keepSyncNotes([], [])}
+        />
+      )}
 
       {showSharePicker && (
         <Modal title="Share Records" onClose={() => setShowSharePicker(false)}>

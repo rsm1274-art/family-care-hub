@@ -170,7 +170,7 @@ export const PinPad: React.FC<PinPadProps> = ({ onUnlock, onForgotPin, onJoinVau
                  onClick={onJoinVault}
                  className="text-sm text-mutedText underline hover:text-mainText"
                >
-                 Joining a caregiver who already set this up?
+                 Join another caregiver
                </button>
              )}
            </div>

@@ -30,53 +30,43 @@ opt in per run with `npm run dev -- --host`.
 
 ---
 
-## Cloud sync (optional, bring-your-own-storage)
+## Sync between caregivers (optional)
 
-> **Status: experimental and off by default. Do not enable it for real records
-> yet.** The released app is built without it. Known problems are listed in
-> `HANDOFF.md`, including one where simultaneous edits overwrite each other.
-> To give a relative a copy of someone's records today, use **Settings → Share
-> with Family**.
+> **Status: built, not yet tested against real Google accounts.** The released
+> app is built without it. See `HANDOFF.md` for the test to run first.
 
-Multiple caregivers can share the same records by linking a cloud storage
-account they already have. There is no backend operated by this project:
-every record is encrypted on-device (same AES-256-GCM vault described below)
-*before* it is written to the cloud, so the storage provider -- and anyone
-deploying this app -- only ever sees ciphertext.
+Caregivers can keep the same records on several devices through a folder in one
+caregiver's Google Drive. This project runs no server.
 
-Currently implemented: **Google Drive** (`src/services/cloudSync/googleDrive.ts`),
-via the narrow `drive.file` scope, which only grants access to a folder this
-app creates -- not your whole Drive. The `CloudProvider` interface in
-`src/services/cloudSync/types.ts` is written so other providers (iCloud,
-OneDrive, Dropbox) can be added the same way.
+**How edits merge**
+- Edits to different people, medications or fields are all kept.
+- If two caregivers change the same field, the later edit is kept and the app
+  shows both values to check. Allergies and conditions are combined instead.
+- If one caregiver deletes a person while another is making changes to them, the
+  person is kept.
 
-To enable it in your own deployment:
+**Turning it on for a deployment**
+1. In a Google Cloud project, enable the **Google Drive API** and the **Google
+   Picker API**.
+2. Create an OAuth 2.0 **Web application** client ID. Add your site's origin (and
+   `http://localhost:3000`) under "Authorized JavaScript origins". The only scope
+   is `drive.file`.
+3. Create an **API key** in the same project. Restrict it to the Picker API and
+   to your site plus `https://docs.google.com/*`.
+4. Set `VITE_GOOGLE_CLIENT_ID` and `VITE_GOOGLE_API_KEY` when building. For GitHub
+   Pages, add them as repository **variables** (Settings → Secrets and variables →
+   Actions → Variables).
 
-1. Create a Google Cloud project and an OAuth 2.0 **Web application** client
-   ID (Google Cloud Console → APIs & Services → Credentials). Add your
-   deployed origin (and `http://localhost:3000` for local dev) under
-   "Authorized JavaScript origins".
-2. Set `VITE_GOOGLE_CLIENT_ID` to that client ID when building (e.g. in a
-   `.env` file, or as a build-time environment variable in your host's
-   settings).
-3. Without that variable set, the cloud sync section in Settings does not
-   appear -- the app behaves exactly as the fully local version.
+**Adding a caregiver**
+1. In Settings, connect Google Drive and wait for the first sync.
+2. In Google Drive, share the "Family Care Hub Data" folder with them as an Editor.
+3. In Settings, tap **Invite a Caregiver** and give them the code directly.
+4. On their device, on the first screen, they tap **Join another caregiver**,
+   select both files, and enter the code.
 
-To add a second caregiver:
-
-1. Share the "Family Care Hub Data" folder Drive creates with their Google
-   account, using Drive's own sharing.
-2. In Settings, tap **Invite Another Caregiver**. You'll get a one-time
-   invite code -- share it with them directly (text, call, in person), not
-   through Drive or anywhere public.
-3. On their device, at PIN setup, they tap **"Joining a caregiver who
-   already set this up?"**, connect the same shared Drive folder, and enter
-   the code, then choose their own PIN.
-
-This step matters, not just the folder share: without it, their device would
-generate its own random encryption key and be unable to read your records at
-all, even with the ciphertext file sitting right there. The invite code is
-what makes the two devices use the same key.
+Google limits the app to files each person created or selected, which is why the
+new caregiver has to select them. Google also asks for a reconnect after a reload
+and about once an hour.
 
 ---
 
@@ -123,15 +113,14 @@ implement is not listed.
   needed to open it. It is safe to keep on a cloud drive or USB stick.
 - A restored backup opens only with the PIN that was in use when it was taken.
 
-### Cloud sync
-- If enabled, the same ciphertext already written to `localStorage` is copied
-  to a folder in **your own** cloud storage account. Nothing is decrypted
-  before it leaves the device, and nothing is decrypted by the storage
-  provider or by whoever is hosting this app -- the DEK never leaves your
-  devices' memory.
-- Whoever can sign in to that cloud account, or that you share the folder
-  with, can read (still-encrypted) copies of your records and could delete
-  them. Treat access to that account with the same care as the device itself.
+### Sync
+- Records and photos are encrypted with the same data key before upload. Google
+  can see the files, their size and who has access, but not their contents.
+- An invite wraps the data key with a one-time 160-bit code. The code is never
+  uploaded, and the first device to join removes the invite.
+- Every invited caregiver holds the data key. Unsharing the folder stops further
+  updates but does not remove records from their device.
+- Sync is not a backup. A deletion spreads to every device.
 
 ### Emergency QR code
 - The emergency QR encodes the selected person's name, date of birth, blood type,

@@ -31,6 +31,11 @@ jobs:
         run: npm test
       - name: Build
         run: npm run build
+        env:
+          # Repository variables. Google Drive sync stays off while they are unset.
+          # Read "Google Drive sync" in HANDOFF.md before setting them.
+          VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID }}
+          VITE_GOOGLE_API_KEY: ${{ vars.VITE_GOOGLE_API_KEY }}
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v5
         with:
