@@ -10,6 +10,9 @@ export interface Person {
   allergies: string;
   primaryPhysician: string;
   physicianContact: string;
+  // Optional: records saved before v1.0 do not have them.
+  emergencyContactName?: string;
+  emergencyContactPhone?: string;
 }
 
 export interface Medication {
@@ -32,8 +35,6 @@ export enum ViewState {
   LOCKED,
   DASHBOARD,
   PERSON_DETAIL,
-  ADD_PERSON,
-  SCAN_MEDICATION,
   SETTINGS,
   TERMS
 }

@@ -1,6 +1,7 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useEffectEvent, useRef } from 'react';
 import { cryptoService } from '../services/cryptoService';
 import { needsMigration } from '../services/migrateVault';
+import { BackupError, restoreBackup } from '../services/backup';
 import { Delete, KeyRound, Upload } from 'lucide-react';
 import { Logo } from './Logo';
 
@@ -30,49 +31,41 @@ export const PinPad: React.FC<PinPadProps> = ({ onUnlock, onForgotPin, onJoinVau
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // --- RESTORE FUNCTIONALITY ---
-  const handleRestore = (event: React.ChangeEvent<HTMLInputElement>) => {
+  const handleRestore = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
+    event.target.value = ''; // lets the same file be chosen again after an error
     if (!file) return;
 
     if (!window.confirm("Restoring a backup will overwrite any current data. Are you sure?")) {
       return;
     }
 
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      try {
-        const json = JSON.parse(e.target?.result as string);
-        
-        // 1. Clear current empty state
-        localStorage.clear();
-        
-        // 2. Load backup data
-        Object.keys(json).forEach((key) => {
-          localStorage.setItem(key, json[key]);
-        });
-        
-        // 3. Reload to initialize crypto service with restored keys
-        alert("Backup restored successfully! The application will now reload.");
-        window.location.reload();
-      } catch {
-        setError("Failed to restore. Invalid backup file.");
-      }
-    };
-    reader.readAsText(file);
+    try {
+      restoreBackup(await file.text());
+    } catch (e) {
+      setError(e instanceof BackupError ? e.message : 'Failed to restore that backup.');
+      return;
+    }
+    alert('Backup restored. Unlock it with the PIN you used when the backup was made.');
+    window.location.reload();
   };
 
   const handleNumberClick = (num: number) => {
-    if (pin.length < 6 && !loading) {
-      setPin(prev => prev + num);
-      setError('');
-    }
+    if (pin.length >= 6 || loading) return;
+    const next = `${pin}${num}`;
+    setPin(next);
+    setError('');
+    if (next.length === 6) handleSubmit(next);
   };
 
   const handleDelete = () => {
+    if (loading) return;
     setPin(prev => prev.slice(0, -1));
   };
 
-  const handleSubmit = async () => {
+  // Takes the PIN as an argument: the state update for the last digit has not
+  // been applied yet when this runs.
+  const handleSubmit = (pin: string) => {
     setLoading(true);
     setTimeout(async () => {
       try {
@@ -114,16 +107,17 @@ export const PinPad: React.FC<PinPadProps> = ({ onUnlock, onForgotPin, onJoinVau
     }, 100);
   };
 
-  // TODO: auto-submit belongs in handleNumberClick, not an effect (see
-  // react.dev/learn/you-might-not-need-an-effect). Moving it means threading the
-  // submitted PIN through handleSubmit instead of reading it from closure, which
-  // touches the unlock path and needs manual testing of both setup and unlock.
+  // Physical keyboards. Skipped while typing in a field, such as the join form.
+  const handleKey = useEffectEvent((e: KeyboardEvent) => {
+    if (e.target instanceof HTMLInputElement || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (/^\d$/.test(e.key)) handleNumberClick(Number(e.key));
+    else if (e.key === 'Backspace') handleDelete();
+  });
   useEffect(() => {
-    if (pin.length === 6) {
-      handleSubmit();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pin]);
+    const listener = (e: KeyboardEvent) => handleKey(e);
+    window.addEventListener('keydown', listener);
+    return () => window.removeEventListener('keydown', listener);
+  }, []);
 
   return (
     <div className="flex flex-col items-center justify-center min-h-screen bg-primary text-mainText p-6">
@@ -140,7 +134,7 @@ export const PinPad: React.FC<PinPadProps> = ({ onUnlock, onForgotPin, onJoinVau
              {/* Informational, not a danger warning: forgetting the PIN is now
                  survivable. Losing the PIN *and* the recovery code is not, and
                  that is the part still worth saying up front. */}
-             <div className="bg-accent/10 border border-accent/30 rounded-lg p-4 w-full animate-in fade-in zoom-in duration-300">
+             <div className="bg-accent/10 border border-accent/30 rounded-lg p-4 w-full">
                <div className="flex items-center justify-center gap-2 mb-2 text-accent">
                  <KeyRound className="w-5 h-5" />
                  <span className="font-bold text-sm uppercase tracking-wider">Recovery Code</span>
@@ -153,18 +147,18 @@ export const PinPad: React.FC<PinPadProps> = ({ onUnlock, onForgotPin, onJoinVau
              </div>
 
              {/* RESTORE BUTTON - Only shows in setup mode */}
-             <div className="w-full border-t border-gray-200 pt-4 flex flex-col items-center">
-                <p className="text-xs text-gray-500 mb-2">Did you lose your data?</p>
+             <div className="w-full border-t border-borderColor pt-4 flex flex-col items-center">
+                <p className="text-xs text-mutedText mb-2">Did you lose your data?</p>
                 <input 
                   type="file" 
                   accept=".json"
                   ref={fileInputRef}
-                  onChange={handleRestore}
+                  onChange={(e) => void handleRestore(e)}
                   className="hidden" 
                 />
                 <button 
                   onClick={() => fileInputRef.current?.click()}
-                  className="flex items-center gap-2 text-sm text-blue-600 hover:text-blue-800 font-medium px-4 py-2 rounded-full hover:bg-blue-50 transition-colors"
+                  className="flex items-center gap-2 text-sm text-accent font-medium px-4 py-2 rounded-full hover:bg-surface-hover transition-colors"
                 >
                   <Upload className="w-4 h-4" />
                   Restore from Backup
@@ -188,7 +182,7 @@ export const PinPad: React.FC<PinPadProps> = ({ onUnlock, onForgotPin, onJoinVau
       </div>
 
       {/* PIN Dots */}
-      <div className="flex gap-4 mb-8">
+      <div className="flex gap-4 mb-8" role="status" aria-label={`${pin.length} of 6 digits entered`}>
         {[...Array(6)].map((_, i) => (
           <div 
             key={i} 
@@ -200,13 +194,13 @@ export const PinPad: React.FC<PinPadProps> = ({ onUnlock, onForgotPin, onJoinVau
       </div>
 
       {error && (
-        <div className="mb-6 text-danger font-medium animate-pulse">
+        <div role="alert" className="mb-6 text-danger font-medium text-center max-w-xs">
           {error}
         </div>
       )}
 
       {/* Numpad */}
-      <div className="grid grid-cols-3 gap-6 w-full max-w-xs">
+      <div className="grid grid-cols-3 gap-6 w-full max-w-xs justify-items-center">
         {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((num) => (
           <button
             key={num}
@@ -225,6 +219,7 @@ export const PinPad: React.FC<PinPadProps> = ({ onUnlock, onForgotPin, onJoinVau
         </button>
         <button
           onClick={handleDelete}
+          aria-label="Delete last digit"
           className="h-16 w-16 rounded-full bg-transparent text-mutedText hover:text-mainText flex items-center justify-center transition-colors"
         >
           <Delete className="w-8 h-8" />

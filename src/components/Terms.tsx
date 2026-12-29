@@ -5,7 +5,8 @@ interface TermsProps {
 }
 
 // This component renders the Terms of Service and Privacy Statement.
-// UPDATED: Uses standard window navigation to avoid build errors.
+// Keep every statement here true of the code. If cloud sync is enabled for a
+// deployment, the local-only and no-transfer sections must be revised first.
 const Terms: React.FC<TermsProps> = ({ onBack }) => {
   return (
     <div className="min-h-screen bg-gray-50 p-4 sm:p-8">
@@ -35,7 +36,7 @@ const Terms: React.FC<TermsProps> = ({ onBack }) => {
             Terms of Service for Family Care Hub
           </h2>
           <p className="text-sm text-gray-500 mb-6">
-            Effective Date: November 23, 2025
+            Effective Date: December 29, 2026
           </p>
           <p className="mb-4 text-gray-700 leading-relaxed">
             Welcome to Family Care Hub! This application is designed to function as a private, local repository for personal medical information. Please read these Terms of Service carefully, as they govern your use of the application.
@@ -49,12 +50,16 @@ const Terms: React.FC<TermsProps> = ({ onBack }) => {
           <h3 className="text-xl font-semibold text-gray-700 mt-6 mb-2">2. The Nature of the Service</h3>
           <ul className="list-disc list-inside space-y-2 pl-5 text-gray-700 leading-relaxed">
             <li>
-              <span className="font-medium">Local Storage Only:</span> The Service is a single-page web application designed to run entirely on your local device (computer, tablet, or smartphone). All user input, including personal and medical information, is encrypted and stored exclusively in the local storage mechanisms of your web browser or operating system.
+              <span className="font-medium">Local Storage Only:</span> The Service is a single-page web application designed to run entirely on your local device (computer, tablet, or smartphone). Personal and medical information you enter is encrypted and stored in the local storage of your web browser. It leaves your device only when you export it.
             </li>
             <li>
               <span className="font-medium">No Server-Side Communication:</span> The Service is explicitly designed not to transmit any user data, personal information, or medical records to our servers, third-party servers, or any external network location. We do not have access to, nor do we store, any of your data.
             </li>
           </ul>
+
+          <p className="mt-4 mb-4 text-gray-700 leading-relaxed">
+            <span className="font-medium">Not Medical Advice:</span> The Service stores information you enter. It does not check that information, give medical advice, remind you to take medication, or contact emergency services. In an emergency, call your local emergency number.
+          </p>
 
           <h3 className="text-xl font-semibold text-gray-700 mt-6 mb-2">3. User Responsibilities for Data and Security</h3>
           <h4 className="text-lg font-medium text-gray-700 mt-4 mb-1">A. Data Security and Encryption</h4>
@@ -68,12 +73,17 @@ const Terms: React.FC<TermsProps> = ({ onBack }) => {
 
           <h4 className="text-lg font-medium text-gray-700 mt-4 mb-1">B. Data Loss and Recovery</h4>
           <p className="mb-2 text-gray-700 leading-relaxed">
-            We cannot recover your data. Because your data is stored only on your local device and is never transmitted to us, the Service provides no means for password reset, account recovery, or data backup. Data lost due to device failure, clearing of browser data/cache, or accidental deletion is permanently unrecoverable by Family Care Hub or its developers.
+            We cannot recover your data. Because your data is stored only on your local device and is never transmitted to us, we cannot reset your PIN or reissue your recovery code. If you forget your PIN, your recovery code is the only way to regain access. A backup file opens only with the PIN or recovery code that was in use when you saved it. Data lost due to device failure, clearing of browser data/cache, or accidental deletion, without a backup, is permanently unrecoverable by Family Care Hub or its developers.
           </p>
 
           <h4 className="text-lg font-medium text-gray-700 mt-4 mb-1">C. Backup Responsibility</h4>
           <p className="mb-4 text-gray-700 leading-relaxed">
-            You are solely responsible for creating and maintaining independent, secure backups of your data stored within the Service, if such functionality is provided.
+            You are solely responsible for creating and maintaining independent, secure backups using the backup feature in the Service.
+          </p>
+
+          <h4 className="text-lg font-medium text-gray-700 mt-4 mb-1">D. Unencrypted Sharing Features</h4>
+          <p className="mb-4 text-gray-700 leading-relaxed">
+            Two features produce information that is not encrypted: the Emergency Info QR code and the "Share with Family" file. Anyone who scans the code or opens the file can read it. You decide who receives them.
           </p>
 
           <h3 className="text-xl font-semibold text-gray-700 mt-6 mb-2">4. Disclaimer of Warranties</h3>
@@ -103,7 +113,7 @@ const Terms: React.FC<TermsProps> = ({ onBack }) => {
             Privacy Statement for Family Care Hub
           </h2>
           <p className="text-sm text-gray-500 mb-6">
-            Effective Date: November 23, 2025
+            Effective Date: December 29, 2026
           </p>
           <p className="mb-4 text-gray-700 leading-relaxed">
             This Privacy Statement explains how Family Care Hub handles user data. Given the fundamental design of our application, this agreement is exceptionally simple:
@@ -115,7 +125,7 @@ const Terms: React.FC<TermsProps> = ({ onBack }) => {
           </p>
           <h4 className="text-lg font-medium text-gray-700 mt-4 mb-1">A. Local Storage Only</h4>
           <p className="mb-2 text-gray-700 leading-relaxed">
-            The core function of Family Care Hub is to store personal data and sensitive medical information. This data is stored exclusively on your local device (e.g., your computer's browser storage, device file system) and is never transmitted to any external server, including those operated by Family Care Hub or any third-party.
+            The core function of Family Care Hub is to store personal data and sensitive medical information. This data is stored exclusively on your local device (e.g., your computer's browser storage, device file system) and the application never transmits it to any external server. If you export a backup or share file, you choose where that file goes.
           </p>
           <h4 className="text-lg font-medium text-gray-700 mt-4 mb-1">B. Definition of No-Transfer</h4>
           <ul className="list-disc list-inside space-y-2 pl-5 text-gray-700 leading-relaxed">
@@ -127,18 +137,23 @@ const Terms: React.FC<TermsProps> = ({ onBack }) => {
             </li>
           </ul>
 
+          <h4 className="text-lg font-medium text-gray-700 mt-4 mb-1">C. Website Hosting</h4>
+          <p className="mb-2 text-gray-700 leading-relaxed">
+            GitHub Pages delivers the application's code to your browser. Like any web host, GitHub may log your IP address when you load or update the application. Those requests contain none of the information you enter.
+          </p>
+
           <h3 className="text-xl font-semibold text-gray-700 mt-6 mb-2">2. Your Control Over Data</h3>
           <p className="mb-2 text-gray-700 leading-relaxed">
             Since the data resides solely on your device, you are the exclusive controller of that data.
           </p>
           <ul className="list-disc list-inside space-y-1 pl-10 text-gray-700 leading-relaxed">
             <li><span className="font-medium">Access and Modification:</span> You can access, modify, and delete your information through the application interface.</li>
-            <li><span className="font-medium">Deletion:</span> Deleting the application, clearing your browser's data/cache, or deleting the files associated with the Service will permanently erase your data.</li>
+            <li><span className="font-medium">Deletion:</span> Using "Erase All Data" in Settings, clearing your browser's data/cache, or deleting the files associated with the Service will permanently erase your data.</li>
           </ul>
 
           <h3 className="text-xl font-semibold text-gray-700 mt-6 mb-2">3. Data Security and Responsibility</h3>
           <p className="mb-2 text-gray-700 leading-relaxed">
-            We implement security measures within the application (such as encryption and password protection) to protect data while it is stored locally on your device.
+            We implement security measures within the application (such as encryption, a PIN, and automatic locking) to protect data while it is stored locally on your device.
           </p>
           <p className="mb-4 text-gray-700 leading-relaxed">
             However, the security of your device is entirely your responsibility. Family Care Hub cannot protect your data from physical theft of your device, unauthorized access to your operating system, or device-specific malware.

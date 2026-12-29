@@ -1,6 +1,4 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import 'tailwindcss';
 
 /* Product Sans is Google's proprietary corporate typeface. It is not on
    Google Fonts and is not licensed for third-party embedding, so there is
@@ -13,33 +11,34 @@
 
    Family only -- no sizes here. Every size stays in rem via Tailwind's
    scale, so the .large-text 115% toggle keeps working. */
-:root {
-  --font-app: 'Product Sans', 'Google Sans', 'Google Sans Text',
+@theme {
+  --font-sans: 'Product Sans', 'Google Sans', 'Google Sans Text',
     ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto,
     'Helvetica Neue', Arial, sans-serif;
-}
 
-html,
-body {
-  font-family: var(--font-app);
-}
-
-/* Form controls do not inherit the document font by default. */
-input,
-select,
-textarea,
-button {
-  font-family: inherit;
-}
-
-:root {
+  /* Each --color-x defines the bg-x / text-x / border-x utilities. Dark is the
+     default; .light-mode below overrides the same variables. */
   --color-primary: #0f172a; /* Slate 900 */
   --color-surface: #1e293b; /* Slate 800 */
   --color-surface-hover: #334155; /* Slate 700 */
   --color-accent: #0ea5e9; /* Sky 500 */
-  --color-text-main: #f8fafc; /* Slate 50 */
-  --color-text-muted: #94a3b8; /* Slate 400 */
-  --color-border: #334155; /* Slate 700 */
+  --color-mainText: #f8fafc; /* Slate 50 */
+  --color-mutedText: #94a3b8; /* Slate 400 */
+  --color-borderColor: #334155; /* Slate 700 */
+  --color-danger: #ef4444;
+  --color-success: #10b981;
+}
+
+@layer base {
+  /* Tailwind 4 leaves buttons on the default arrow cursor. */
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+
+  /* Paints overscroll and any gap below short pages in the theme colour. */
+  body {
+    background-color: var(--color-primary);
+  }
 }
 
 .light-mode {
@@ -47,9 +46,9 @@ button {
   --color-surface: #ffffff; /* White */
   --color-surface-hover: #e2e8f0; /* Slate 200 */
   --color-accent: #0284c7; /* Sky 600 (Darker for contrast) */
-  --color-text-main: #0f172a; /* Slate 900 */
-  --color-text-muted: #64748b; /* Slate 500 */
-  --color-border: #cbd5e1; /* Slate 300 */
+  --color-mainText: #0f172a; /* Slate 900 */
+  --color-mutedText: #64748b; /* Slate 500 */
+  --color-borderColor: #cbd5e1; /* Slate 300 */
 }
 
 .high-contrast {

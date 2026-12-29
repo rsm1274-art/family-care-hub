@@ -1,7 +1,7 @@
 import { fromBase64 } from './base64';
 import { generateDek, wrapDek, writeVault, readVault } from './vault';
 import { generateRecoveryCode, normalizeRecoveryCode } from './recoveryCode';
-import { cryptoService, LEGACY_SALT_KEY, LEGACY_VALIDATION_KEY } from './cryptoService';
+import { cryptoService, sealWith, LEGACY_SALT_KEY, LEGACY_VALIDATION_KEY } from './cryptoService';
 import { isEncrypted } from './secureStorage';
 import type { VaultDescriptor } from './vaultTypes';
 
@@ -71,18 +71,18 @@ export const migrateToV2 = async (pin: string, recordKeys: string[]): Promise<st
     },
   };
 
-  // Phase 3: commit. The vault goes first, so a crash mid-write leaves a
-  // usable key and re-encryptable records rather than records with no key.
+  const sealed = new Map<string, string>();
+  for (const [key, value] of plaintext) sealed.set(key, await sealWith(dek, value));
+
+  // Phase 3: commit. No awaits between these writes, so closing the tab cannot
+  // land between the new vault and the records sealed under it.
   writeVault(descriptor);
-  cryptoService.lock();
-  if (!(await cryptoService.unlock(pin))) throw new Error('Migration produced an unusable vault.');
-
-  for (const [key, value] of plaintext) {
-    localStorage.setItem(key, await cryptoService.encrypt(value));
-  }
-
+  for (const [key, value] of sealed) localStorage.setItem(key, value);
   localStorage.removeItem(LEGACY_VALIDATION_KEY);
   localStorage.removeItem(LEGACY_SALT_KEY);
+
+  cryptoService.lock();
+  if (!(await cryptoService.unlock(pin))) throw new Error('Migration produced an unusable vault.');
 
   return recoveryCode;
 };

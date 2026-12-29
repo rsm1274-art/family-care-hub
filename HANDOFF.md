@@ -1,145 +1,49 @@
-# Family Care Hub — Session Handoff & Project State
+# Family Care Hub: Project State
 
-**Last Updated:** September 19, 2026
-**Active Branch:** `claude/gallant-darwin-uxtn1h`
-**Repository:** [`rsm1274-art/family-care-hub`](https://github.com/rsm1274-art/family-care-hub)
+**Last updated:** December 29, 2026 (v1.0.0 release preparation)
 
----
+`docs/HANDOFF.md` is the August 2026 handoff. It is kept for its design history and is out of date.
 
-## 1. Project Overview
+## What this is
 
-Family Care Hub is a **local-first** app for family caregivers to securely
-store and quickly retrieve critical medical profiles, medications, insurance
-cards, and emergency-responder QR summaries. It is a single PWA: React +
-TypeScript + Vite + Tailwind CSS, with AES-256-GCM / PBKDF2 client-side vault
-encryption in browser storage.
+A local-first PWA for family caregivers: React, TypeScript, Vite 8, Tailwind 4. Records are encrypted with AES-256-GCM in `localStorage`. There is no backend. GitHub Pages serves it from `/family-care-hub/`, and every push to `main` deploys.
 
-The previous `DT/` Electron + Express + Prisma + embedded-Postgres desktop
-app has been **removed**. It was an unrelated, unmaintained parallel
-implementation that contradicted this app's "no server" model; the PWA
-already installs and runs offline on desktop via the browser.
-
----
-
-## 2. v2.0: Cloud Sync (bring-your-own-storage)
-
-Multi-caregiver shared access was the one gap in the local-only v1 model. v2
-closes it **without introducing a backend this project operates**: each
-family links their own Google Drive account, and the app writes the same
-already-encrypted ciphertext it writes to `localStorage` into a folder in
-that account. See `README.md` → "Cloud sync" for user-facing details and
-setup.
-
-- `src/services/cloudSync/types.ts` — `CloudProvider` interface (pluggable;
-  Google Drive is the first implementation, others can follow the same
-  shape).
-- `src/services/cloudSync/googleDrive.ts` — Google Drive implementation via
-  Google Identity Services (OAuth token client) + Drive REST API, scoped to
-  `drive.file` (only files this app creates, not the whole Drive).
-- `src/services/cloudSync/syncService.ts` — orchestration: `connect`,
-  `disconnect`, `pushAll` (writes sealed ciphertext after every local save),
-  `pullNewer` (pulls remote files newer than this device's last sync, run
-  before decrypting on unlock/connect).
-- Wired into `App.tsx`'s existing save effect and `loadRecords`, and into a
-  new "Sync Across Caregivers" section in `Settings.tsx`.
-- Requires `VITE_GOOGLE_CLIENT_ID` at build time (a deployer-owned Google
-  Cloud OAuth client ID). Unset, the feature is simply not offered — no
-  behavior change from v1.
-
-**Also done:** the invite/DEK-sharing flow. Without it, two caregivers each
-running `setupPin()` independently would generate two different random DEKs,
-and ciphertext synced between their devices would be undecryptable on the
-other end -- syncing files alone was not enough for real multi-caregiver
-access. `cryptoService.createInvite()` wraps the live DEK with a fresh
-one-time code and drops it (as `fch_invite` in the shared Drive folder);
-`cryptoService.joinWithInvite()` unwraps it and re-wraps the *same* DEK under
-the joining device's own new PIN and recovery code, so every caregiver's
-device shares one DEK from then on. UI: Settings → "Invite Another
-Caregiver" (`InviteCodeModal`) on the inviting side, and "Joining a caregiver
-who already set this up?" on the PIN-setup screen → `JoinVaultModal` on the
-joining side.
-
-**Not yet done:** iCloud / OneDrive / Dropbox providers (the interface
-supports them; only Drive is implemented). The joining caregiver's Google
-account must already have the "Family Care Hub Data" Drive folder shared
-with them (via Drive's own sharing UI) before their invite code will find
-`fch_invite` there -- the app does not (and, as a bring-your-own-storage
-design, should not) attempt to automate that share itself.
-
----
-
-## 3. Repository & Workspace Map
-
-```
-family-care-hub/
-├── HANDOFF.md                       # This handoff file
-├── README.md                        # PWA overview, security claims & local dev
-├── package.json                     # Scripts and dependencies
-├── vite.config.ts / tsconfig.json   # Vite & TypeScript build configs
-├── public/                          # PWA manifest, service worker & app icons
-└── src/                             # PWA Frontend Source
-    ├── App.tsx                      # Root state machine, forms & backup/sync wiring
-    ├── types.ts                     # Data models (Person, Medication, Document)
-    ├── vite-env.d.ts                # VITE_GOOGLE_CLIENT_ID env typing
-    ├── components/                  # PinPad, Dashboard, PersonDetail, Scanner, Settings, Terms
-    └── services/
-        ├── cryptoService.ts, vault.ts, vaultTypes.ts, secureStorage.ts
-        ├── migrateVault.ts, recoveryCode.ts, shareExport.ts, base64.ts
-        └── cloudSync/               # Bring-your-own-cloud sync (v2.0)
-            ├── types.ts
-            ├── googleDrive.ts
-            └── syncService.ts
-```
-
----
-
-## 4. Development & Build Commands
+## Commands
 
 ```bash
-npm install              # Install dependencies
-npm run dev              # Start Vite dev server on http://localhost:5173
-npm test                 # Run vitest suite
-npm run build             # Typecheck (tsc) and compile production bundle
-npm run lint              # ESLint
+npm ci
+npm run dev      # http://localhost:3000/family-care-hub/
+npm run lint
+npm test
+npm run build
+npm run preview  # serves the production build, with the service worker and CSP
 ```
 
-Cloud sync only activates when `VITE_GOOGLE_CLIENT_ID` is set (see README).
+Node 22.12 or later is required. `.github/workflows/ci.yml` runs lint, tests and build on every pull request.
 
----
+## Invariants
 
-## 5. Next Session Roadmap & Recommendations
+1. **A failed decrypt must throw, never return a fallback.** Callers save what they read, so "no data" would overwrite intact records.
+2. **Backups must include `VAULT_KEYS`.** Without them the ciphertext can never be opened.
+3. **The v1 to v2 migration writes everything in one step**, with no `await` between writes.
+4. **A failed save must be visible.** It shows a red banner and pauses auto-lock.
+5. **Never call `localStorage.clear()` or delete caches without the prefix check.** Every project on the same github.io origin shares both.
+6. **The service worker must precache every built file.** `vite.config.ts` fills in the list and fails the build if it cannot.
+7. **The emergency text must say when something is missing or cut.** Silence could be read as "no allergies".
+8. **The Terms page must stay true of the code.** Revise it before enabling cloud sync.
 
-Two of the four items from the previous handoff are done:
+## Cloud sync: built, not ready, disabled
 
-- **Sync errors are no longer silent or blocking.** A failed push/pull, a
-  failed connect, or a failed invite creation now sets a dismissible
-  `syncNotice` banner (bottom-right, same visual pattern as the existing
-  backup-reminder toast) instead of `console.error`-only or a blocking
-  `alert()`. `CloudProvider.deleteFile` was added to support this work's
-  sibling item below and is also usable for future cleanup needs.
-- **The invite is now retired after use.** `handleJoinVault` in `App.tsx`
-  deletes `fch_invite` from the shared Drive folder (best-effort, via the
-  new `CloudProvider.deleteFile`) immediately after a successful join, so it
-  cannot be replayed by someone who later gets both folder access and the
-  out-of-band code.
+`VITE_GOOGLE_CLIENT_ID` is not passed in `deploy.yml`, so the release does not offer sync. Fix these before enabling it:
 
-Two remain, and both need something from the project owner rather than more
-code:
+1. **Edits overwrite each other.** Sync copies whole files and the last write wins. If two caregivers edit before syncing, one loses changes without warning. Records need per-item timestamps, deletion markers and a merge step.
+2. **A second Google account probably cannot see the shared folder.** The `drive.file` permission covers files the user created or opened with this app. A folder shared by someone else likely needs the Google Picker. This has never been tested with two real accounts.
+3. **Sync does not reconnect after a reload.** The Google token is held in memory only, so later edits stay local until the user reconnects.
+4. **The Terms page says data never leaves the device.** That would no longer be true.
 
-1. **iCloud provider — needs a decision, not just code.** CloudKit JS
-   requires the *deploying* developer to register an Apple Developer Program
-   membership ($99/year) to create the CloudKit container the web app talks
-   to -- unlike Google Cloud OAuth credentials, which are free. That is a
-   real ongoing cost for whoever hosts this app, which conflicts with the
-   "no cost to me, ever" constraint this design was built around. Do not
-   implement iCloud until the project owner decides whether to accept that
-   cost, drop iCloud, or look at OneDrive/Dropbox instead (both have free
-   app-registration tiers, closer to Google's).
-2. **Manual end-to-end test — needs a real Google Cloud OAuth client ID.**
-   This cannot be exercised in CI or by an agent without one: create a
-   Google Cloud project, an OAuth 2.0 Web application client ID (see
-   README → "Cloud sync" for the exact steps), set `VITE_GOOGLE_CLIENT_ID`,
-   and test two devices/accounts: one invites the other via the new flow,
-   confirm a record added on one appears on the other after unlock, and
-   confirm revoking Drive folder access on Google's side actually cuts the
-   second device off.
+## Possible next steps
+
+- Move photos to IndexedDB, which removes the 5 MB limit.
+- Make the Android back button move between screens. It currently leaves the app.
+- Support a longer PIN or passphrase.
+- Commission an independent security review.

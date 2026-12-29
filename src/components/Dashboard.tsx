@@ -1,6 +1,6 @@
 import React from 'react';
 import type { Person } from '../types';
-import { Plus, User, ChevronRight, Settings, Download } from 'lucide-react';
+import { Plus, User, ChevronRight, Settings, Download, Lock } from 'lucide-react';
 import { Logo } from './Logo';
 
 interface DashboardProps {
@@ -9,9 +9,10 @@ interface DashboardProps {
   onSelectPerson: (id: string) => void;
   onOpenSettings: () => void;
   onBackup: () => void;
+  onLock: () => void;
 }
 
-export const Dashboard: React.FC<DashboardProps> = ({ people, onAddPerson, onSelectPerson, onOpenSettings, onBackup }) => {
+export const Dashboard: React.FC<DashboardProps> = ({ people, onAddPerson, onSelectPerson, onOpenSettings, onBackup, onLock }) => {
   return (
     <div className="p-4 space-y-6 pb-24">
       {/* Backup.
@@ -39,6 +40,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ people, onAddPerson, onSel
           onClick={onBackup}
           className="absolute right-12 top-1/2 -translate-y-1/2 p-2 bg-surface/80 hover:bg-surface border border-borderColor rounded-full text-accent shadow-sm backdrop-blur-sm transition-all hover:scale-105"
           title="Download Backup"
+          aria-label="Download Backup"
         >
           <Download className="w-5 h-5" />
         </button>
@@ -52,13 +54,22 @@ export const Dashboard: React.FC<DashboardProps> = ({ people, onAddPerson, onSel
             <p className="text-mutedText text-sm">Encrypted Local Storage</p>
           </div>
         </div>
-        <button 
-          onClick={onOpenSettings}
-          className="p-2 text-mutedText hover:text-mainText hover:bg-surface-hover rounded-full transition-colors"
-          aria-label="Settings"
-        >
-          <Settings className="w-6 h-6" />
-        </button>
+        <div className="flex shrink-0">
+          <button
+            onClick={onLock}
+            className="p-2 text-mutedText hover:text-mainText hover:bg-surface-hover rounded-full transition-colors"
+            aria-label="Lock"
+          >
+            <Lock className="w-6 h-6" />
+          </button>
+          <button
+            onClick={onOpenSettings}
+            className="p-2 text-mutedText hover:text-mainText hover:bg-surface-hover rounded-full transition-colors"
+            aria-label="Settings"
+          >
+            <Settings className="w-6 h-6" />
+          </button>
+        </div>
       </header>
 
       {people.length === 0 ? (
@@ -97,6 +108,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ people, onAddPerson, onSel
 
       <button
         onClick={onAddPerson}
+        aria-label="Add family member"
         className="fixed bottom-6 right-6 w-14 h-14 bg-accent hover:opacity-90 rounded-full flex items-center justify-center shadow-lg shadow-sky-900/20 transition-transform hover:scale-105 active:scale-90"
       >
         <Plus className="w-8 h-8 text-white" />

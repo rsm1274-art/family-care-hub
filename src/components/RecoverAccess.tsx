@@ -7,9 +7,11 @@ interface RecoverAccessProps {
   /** Receives the freshly issued recovery code so App can display it. */
   onRecovered: (newRecoveryCode: string) => void;
   onCancel: () => void;
+  /** For someone who has lost both the PIN and the code. */
+  onErase: () => void;
 }
 
-export const RecoverAccess: React.FC<RecoverAccessProps> = ({ onRecovered, onCancel }) => {
+export const RecoverAccess: React.FC<RecoverAccessProps> = ({ onRecovered, onCancel, onErase }) => {
   const [stage, setStage] = useState<'code' | 'pin'>('code');
   const [code, setCode] = useState('');
   const [newPin, setNewPin] = useState('');
@@ -63,7 +65,11 @@ export const RecoverAccess: React.FC<RecoverAccessProps> = ({ onRecovered, onCan
     <div className="flex min-h-screen flex-col items-center justify-center bg-primary p-6 text-mainText">
       <div className="w-full max-w-sm">
         <button
-          onClick={onCancel}
+          onClick={() => {
+            // A correct code has already opened the vault by the PIN stage.
+            cryptoService.lock();
+            onCancel();
+          }}
           className="mb-6 flex items-center gap-2 text-sm text-mutedText"
         >
           <ArrowLeft className="h-4 w-4" /> Back
@@ -93,7 +99,7 @@ export const RecoverAccess: React.FC<RecoverAccessProps> = ({ onRecovered, onCan
               placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"
               className="mb-3 w-full rounded border border-borderColor bg-surface p-3 font-mono text-sm"
             />
-            {error && <p className="mb-3 text-sm text-danger">{error}</p>}
+            {error && <p role="alert" className="mb-3 text-sm text-danger">{error}</p>}
             <button
               onClick={handleCodeSubmit}
               disabled={busy}
@@ -101,6 +107,13 @@ export const RecoverAccess: React.FC<RecoverAccessProps> = ({ onRecovered, onCan
             >
               {busy && <Loader2 className="h-4 w-4 animate-spin" />} Continue
             </button>
+            <p className="mt-8 text-sm text-mutedText">
+              Lost both your PIN and your recovery code? These records cannot be opened. You can{' '}
+              <button onClick={onErase} className="text-danger underline">
+                erase this device and start over
+              </button>
+              , then restore a backup if you know its PIN.
+            </p>
           </>
         ) : (
           <>
@@ -119,7 +132,7 @@ export const RecoverAccess: React.FC<RecoverAccessProps> = ({ onRecovered, onCan
               autoComplete="off"
               className="mb-3 w-full rounded border border-borderColor bg-surface p-3 text-center font-mono text-lg tracking-widest"
             />
-            {error && <p className="mb-3 text-sm text-danger">{error}</p>}
+            {error && <p role="alert" className="mb-3 text-sm text-danger">{error}</p>}
             <button
               onClick={handlePinSubmit}
               disabled={busy}

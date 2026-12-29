@@ -13,6 +13,9 @@ const renderSettings = (lastBackup: string | null) =>
       onUpdateSettings={NOOP}
       onBack={NOOP}
       onOpenTerms={NOOP}
+      onNewRecoveryCode={NOOP}
+      onLock={NOOP}
+      onErase={NOOP}
       lastBackup={lastBackup}
       onOpenSharePicker={NOOP}
       onImportShare={NOOP_ASYNC}

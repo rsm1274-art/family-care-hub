@@ -15,7 +15,7 @@ account -- never one we operate -- is what carries data between your devices.
 
 ## Run Locally
 
-**Prerequisites:** Node.js 20+
+**Prerequisites:** Node.js 22.12+
 
 ```bash
 npm install
@@ -31,6 +31,12 @@ opt in per run with `npm run dev -- --host`.
 ---
 
 ## Cloud sync (optional, bring-your-own-storage)
+
+> **Status: experimental and off by default. Do not enable it for real records
+> yet.** The released app is built without it. Known problems are listed in
+> `HANDOFF.md`, including one where simultaneous edits overwrite each other.
+> To give a relative a copy of someone's records today, use **Settings → Share
+> with Family**.
 
 Multiple caregivers can share the same records by linking a cloud storage
 account they already have. There is no backend operated by this project:
@@ -48,7 +54,7 @@ To enable it in your own deployment:
 
 1. Create a Google Cloud project and an OAuth 2.0 **Web application** client
    ID (Google Cloud Console → APIs & Services → Credentials). Add your
-   deployed origin (and `http://localhost:5173` for local dev) under
+   deployed origin (and `http://localhost:3000` for local dev) under
    "Authorized JavaScript origins".
 2. Set `VITE_GOOGLE_CLIENT_ID` to that client ID when building (e.g. in a
    `.env` file, or as a build-time environment variable in your host's
@@ -87,14 +93,20 @@ implement is not listed.
   derived from your recovery code. Key derivation is **PBKDF2-SHA256 at 600,000
   iterations**.
 - The data key exists **only in memory while the app is unlocked**. It is never
-  written to disk. Closing or reloading the app discards it.
+  written to disk. Closing, reloading or locking the app discards it.
+- The app **locks itself after 5 minutes** without use, or at once from the lock
+  button on the dashboard.
+- Release builds ship a Content Security Policy that blocks the app from
+  connecting to any other server.
 - Your PIN is never stored, in any form. It is used to derive a key, and that
   key either unwraps the data key or it does not.
 
 ### Recovery
 - A **160-bit recovery code** is issued once, when you first set your PIN. It is
-  the only way back into your data if you forget the PIN. It cannot be reissued
-  or reset — there is no server and no account, so there is nobody to ask.
+  the only way back into your data if you forget the PIN. There is no server and
+  no account, so nobody can reset it for you.
+- While you still know your PIN, **Settings → Get a New Recovery Code** replaces a
+  lost code. Backups saved earlier still open with the old one.
 - Using the recovery code retires it and issues a new one, because the old code
   has just been typed into a field.
 - **Changing your PIN** re-encrypts only the data key, not your records, so it
@@ -121,8 +133,8 @@ implement is not listed.
   them. Treat access to that account with the same care as the device itself.
 
 ### Emergency QR code
-- The emergency QR encodes the selected person's name, date of birth,
-  medications and emergency contact **in plain text, unencrypted and
+- The emergency QR encodes the selected person's name, date of birth, blood type,
+  allergies, conditions, emergency contact, doctor and medications **in plain text, unencrypted and
   deliberately so** — it is meant to be readable by a paramedic with any phone.
 - Treat it like a printed medical card. Show it only to people you are willing
   to hand that information to.
@@ -134,6 +146,8 @@ implement is not listed.
 - **Losing the device.** Your records exist only here. Export an encrypted
   backup and keep it somewhere else; that is the only disaster recovery
   available.
+- **Running out of space.** Browsers allow about 5 MB per site. Photos are
+  scaled down to fit more, and the app warns you when a change could not be saved.
 - **Losing both the PIN and the recovery code.** The data is then unrecoverable,
   by design. That is the cost of nobody else holding your key.
 - **Someone who has both your device and your PIN.** A 6-digit PIN is short on
