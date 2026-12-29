@@ -10,7 +10,7 @@ export const generateDek = (): Promise<CryptoKey> =>
 
 export const deriveKek = async (
   secret: string,
-  salt: Uint8Array,
+  salt: Uint8Array<ArrayBuffer>,
   iterations: number,
 ): Promise<CryptoKey> => {
   const material = await crypto.subtle.importKey(
