@@ -8,7 +8,10 @@ export const toBase64 = (bytes: Uint8Array): string => {
   return btoa(binary);
 };
 
-export const fromBase64 = (value: string): Uint8Array => {
+// Returns Uint8Array<ArrayBuffer>, not the default Uint8Array<ArrayBufferLike>:
+// TypeScript 5.7+ only accepts the ArrayBuffer-backed form as a Web Crypto
+// BufferSource (iv, salt, data), and every caller passes this to Web Crypto.
+export const fromBase64 = (value: string): Uint8Array<ArrayBuffer> => {
   const binary = atob(value);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
