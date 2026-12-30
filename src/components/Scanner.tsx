@@ -3,6 +3,15 @@ import { fileToCompactJpeg, toCompactJpeg } from '../services/photo';
 import { Camera, X, Image as ImageIcon, RefreshCw } from 'lucide-react';
 import { useBackLayer } from '../useBackLayer';
 
+/** Every failure used to say "check permissions", which was often wrong. */
+const explainCameraError = (err: unknown): string => {
+  const name = err instanceof Error ? err.name : '';
+  if (name === 'NotAllowedError' || name === 'SecurityError') return 'This browser is not allowed to use the camera here.';
+  if (name === 'NotReadableError' || name === 'AbortError') return 'Another app may be using the camera.';
+  if (name === 'NotFoundError' || name === 'OverconstrainedError') return 'No suitable camera was found.';
+  return 'The camera could not be started in this browser.';
+};
+
 interface ScannerProps {
   onResult: (image: string) => void;
   onCancel: () => void;
@@ -10,7 +19,7 @@ interface ScannerProps {
 
 export const Scanner: React.FC<ScannerProps> = ({ onResult, onCancel }) => {
   useBackLayer(onCancel);
-  const [cameraError, setCameraError] = useState(false);
+  const [cameraError, setCameraError] = useState<string | null>(null);
   const [photoError, setPhotoError] = useState('');
   const [attempt, setAttempt] = useState(0); // bumped by "Try Again"
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -30,7 +39,7 @@ export const Scanner: React.FC<ScannerProps> = ({ onResult, onCancel }) => {
         else if (videoRef.current) videoRef.current.srcObject = stream;
       } catch (err) {
         console.error('Camera error', err);
-        if (!cancelled) setCameraError(true);
+        if (!cancelled) setCameraError(explainCameraError(err));
       }
     })();
 
@@ -41,7 +50,7 @@ export const Scanner: React.FC<ScannerProps> = ({ onResult, onCancel }) => {
   }, [attempt]);
 
   const retryCamera = () => {
-    setCameraError(false);
+    setCameraError(null);
     setAttempt((n) => n + 1);
   };
 
@@ -98,7 +107,18 @@ export const Scanner: React.FC<ScannerProps> = ({ onResult, onCancel }) => {
               <Camera className="w-8 h-8 text-red-500" />
             </div>
             <p className="text-white font-medium mb-2">Camera Unavailable</p>
-            <p className="text-slate-400 text-sm mb-6">We couldn't access your camera. Please check permissions or upload a photo manually.</p>
+            <p className="text-slate-400 text-sm mb-6">{cameraError} You can still take the photo with your phone's own camera.</p>
+            {/* The system camera is separate from the in-page one, so it can work when that is blocked. */}
+            <label className="mb-6 flex items-center justify-center gap-2 bg-accent text-white font-bold py-3 px-6 rounded-lg cursor-pointer focus-within:ring-2 focus-within:ring-white">
+              <Camera className="w-5 h-5" /> Use Phone Camera
+              <input
+                type="file"
+                accept="image/*"
+                capture="environment"
+                className="sr-only"
+                onChange={(e) => void handleFileChange(e)}
+              />
+            </label>
             <button 
               type="button"
               onClick={retryCamera}
@@ -153,7 +173,7 @@ export const Scanner: React.FC<ScannerProps> = ({ onResult, onCancel }) => {
           type="button"
           aria-label="Take photo"
           onClick={handleCapture}
-          disabled={cameraError}
+          disabled={cameraError !== null}
           className={`w-20 h-20 rounded-full border-4 border-white/30 flex items-center justify-center transition-transform active:scale-95 ${cameraError ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}
         >
           <div className="w-16 h-16 bg-white rounded-full shadow-lg shadow-white/20"></div>
