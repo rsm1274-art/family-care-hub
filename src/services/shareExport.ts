@@ -1,11 +1,8 @@
 import type { Document, Medication, Person } from '../types';
 
 /**
- * A shareable export is plain JSON, not sealed by this device's vault --
- * unlike the locked backup (see App.tsx handleBackup), it is meant to be
- * opened by someone else's app (a sibling's phone, the desktop app). The
- * shape matches the Family Care Hub desktop app's household export exactly,
- * so files move freely between the two.
+ * The unencrypted share file the app made before v1.4. Reading it still works;
+ * new files come from shareFile.ts. The desktop app used the same shape.
  */
 
 export const SHARE_FORMAT = 'family-care-hub-export';
@@ -53,48 +50,6 @@ export function isShareExport(data: unknown): data is ShareExport {
     (data as Record<string, unknown>).format === SHARE_FORMAT &&
     Array.isArray((data as Record<string, unknown>).people)
   );
-}
-
-/** Builds a shareable export containing only the chosen people. */
-export function buildShareExport(
-  people: Person[],
-  medications: Medication[],
-  documents: Document[],
-  personIds: string[]
-): ShareExport {
-  const selected = people.filter((p) => personIds.includes(p.id));
-  return {
-    format: SHARE_FORMAT,
-    version: SHARE_VERSION,
-    exportedAt: new Date().toISOString(),
-    people: selected.map((p) => ({
-      name: p.name,
-      dob: p.dob,
-      bloodType: p.bloodType,
-      insuranceProvider: p.insuranceProvider,
-      policyNumber: p.policyNumber,
-      medicalConditions: p.medicalConditions,
-      allergies: p.allergies,
-      primaryPhysician: p.primaryPhysician,
-      physicianContact: p.physicianContact,
-      emergencyContactName: p.emergencyContactName ?? '',
-      emergencyContactPhone: p.emergencyContactPhone ?? '',
-      medications: medications
-        .filter((m) => m.personId === p.id)
-        .map((m) => ({
-          name: m.name,
-          dosage: m.dosage,
-          frequency: m.frequency,
-          labelPhotoBase64: m.labelPhotoData ?? null,
-        })),
-      documents: documents
-        .filter((d) => d.personId === p.id)
-        .map((d) => ({
-          type: d.type,
-          frontImageBase64: d.frontPhotoData ?? null,
-        })),
-    })),
-  };
 }
 
 export interface ApplyShareResult {

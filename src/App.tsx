@@ -9,16 +9,19 @@ import { MedicationForm, type MedicationInput } from './components/MedicationFor
 import { DocumentForm } from './components/DocumentForm';
 import { EmergencyInfo } from './components/EmergencyInfo';
 import { ImageViewer } from './components/ImageViewer';
-import { Modal } from './components/Modal';
+import { ReceiveRecord } from './components/ReceiveRecord';
+import { ShareRecord } from './components/ShareRecord';
 import { Settings } from './components/Settings';
 import { Terms } from './components/Terms';
-import { AlertTriangle, X, Download, CloudOff } from 'lucide-react';
+import { AlertTriangle, X } from 'lucide-react';
 import { cryptoService } from './services/cryptoService';
 import { isEncrypted, loadSecure, sealSecure, commitSealed, checkStoragePersistence, requestPersistentStorage } from './services/secureStorage';
 import { needsMigration, migrateToV2 } from './services/migrateVault';
 import { RecoveryCodeModal } from './components/RecoveryCodeModal';
 import { RecoverAccess } from './components/RecoverAccess';
-import { buildShareExport, applyShareImport, isShareExport, downloadOrShareFile } from './services/shareExport';
+import { applyShareImport, isShareExport, downloadOrShareFile } from './services/shareExport';
+import { isSealedShare } from './services/shareFile';
+import { editMedication, editPerson, removeDocument, removeMedication, type Records } from './services/sharedRecord';
 import { buildBackup } from './services/backup';
 import { clearPhotos } from './services/photoStore';
 import { attachPhotos, detachPhotos, forgetPhotos, photosCommitted, referencedPhotoIds } from './services/recordPhotos';
@@ -27,24 +30,17 @@ import {
   eraseAllData, LAST_BACKUP_KEY, RECORD_KEYS, STORAGE_KEY_DOCS, STORAGE_KEY_MEDS, STORAGE_KEY_PEOPLE,
 } from './services/storageKeys';
 import { VAULT_STORAGE_KEY } from './services/vaultTypes';
-import { absorb, toRecords, type Conflict, type StoredRecords } from './services/sync/replica';
-import { loadSyncState, readLink, SYNC_STATE_KEY, type SyncState } from './services/sync/syncEngine';
-import { syncAvailable } from './services/sync/config';
-import { useDriveSync, type SyncRoundHost } from './useDriveSync';
-import { JoinVaultModal } from './components/JoinVaultModal';
-import { InviteCodeModal } from './components/InviteCodeModal';
-import { SyncReview } from './components/SyncReview';
 import { useAutoLock } from './useAutoLock';
 import { useBackLayer } from './useBackLayer';
 
-type Records = Pick<AppState, 'people' | 'medications' | 'documents'>;
-
-/** The one dialog open over the profile pages, if any. */
+/** The one dialog open, if any. */
 type Dialog =
   | { kind: 'person'; id?: string }
   | { kind: 'medication'; id?: string }
   | { kind: 'document' }
   | { kind: 'emergency' }
+  | { kind: 'share'; id?: string }
+  | { kind: 'receive'; file: React.ComponentProps<typeof ReceiveRecord>['file'] }
   | { kind: 'image'; image: string };
 
 const App: React.FC = () => {
@@ -68,12 +64,6 @@ const App: React.FC = () => {
   const [backupReminder, setBackupReminder] = useState<string | null>(null);
   const [saveFailed, setSaveFailed] = useState(false);
   const [photosUnavailable, setPhotosUnavailable] = useState(0);
-  const [showJoinVault, setShowJoinVault] = useState(false);
-  const [inviteCode, setInviteCode] = useState<string | null>(null);
-  const [showSharePicker, setShowSharePicker] = useState(false);
-  // Counts saves, so a sync can follow each one.
-  const [saveCount, setSaveCount] = useState(0);
-  const [syncNotes, setSyncNotes] = useState<Pick<SyncState, 'conflicts' | 'revived'>>({ conflicts: [], revived: [] });
 
   // Check persistent storage status on mount
   useEffect(() => {
@@ -126,15 +116,6 @@ const App: React.FC = () => {
   // and must not re-encrypt every photo or overwrite a newer copy.
   const savedRecords = useRef<Records | null>(null);
 
-  // Edit history for merging with other caregivers. Null unless sync is on.
-  const syncState = useRef<SyncState | null>(null);
-  // Raised when notes are dismissed, so a sync already running cannot restore them.
-  const notesGeneration = useRef(0);
-  const applySyncState = (next: SyncState | null) => {
-    syncState.current = next;
-    setSyncNotes({ conflicts: next?.conflicts ?? [], revived: next?.revived ?? [] });
-  };
-
   // Persist data changes when unlocked. Writing only after everything is sealed
   // keeps people, medications and documents from diverging on a mid-save failure.
   useEffect(() => {
@@ -153,14 +134,6 @@ const App: React.FC = () => {
         const stored = await detachPhotos({ medications, documents });
         const sealedMeds = await sealSecure(stored.medications);
         const sealedDocs = await sealSecure(stored.documents);
-        // Stamps the edit now, so an offline change keeps its real time.
-        const nextSync = syncState.current && {
-          ...syncState.current,
-          replica: absorb(syncState.current.replica, {
-            people, medications: stored.medications, documents: stored.documents,
-          }),
-        };
-        const sealedSync = nextSync && (await sealSecure(nextSync));
 
         // Superseded by a newer save, or unmounted mid-encrypt. Writing now
         // would put stale ciphertext on disk under a key that may no longer
@@ -170,15 +143,9 @@ const App: React.FC = () => {
         commitSealed(STORAGE_KEY_PEOPLE, sealedPeople);
         commitSealed(STORAGE_KEY_MEDS, sealedMeds);
         commitSealed(STORAGE_KEY_DOCS, sealedDocs);
-        if (nextSync && sealedSync) {
-          commitSealed(SYNC_STATE_KEY, sealedSync);
-          // Notes may have been dismissed while this was encrypting.
-          syncState.current = { ...nextSync, conflicts: syncState.current?.conflicts ?? [], revived: syncState.current?.revived ?? [] };
-        }
         photosCommitted(stored.photoIds);
         savedRecords.current = { people, medications, documents };
         setSaveFailed(false);
-        setSaveCount((count) => count + 1);
       } catch (e) {
         // Usually the browser's storage limit. The screen still shows the edit,
         // so the user has to be told it will not survive a lock or reload.
@@ -198,13 +165,9 @@ const App: React.FC = () => {
     cryptoService.lock();
     forgetPhotos();
     savedRecords.current = null;
-    syncState.current = null;
-    setSyncNotes({ conflicts: [], revived: [] });
     setDialog(null);
-    setShowSharePicker(false);
     setBackupReminder(null);
     setSaveFailed(false);
-    setInviteCode(null);
     setState((prev) => ({
       ...prev,
       view: ViewState.LOCKED,
@@ -292,8 +255,6 @@ const App: React.FC = () => {
       const people = await loadSecure<Person[]>(STORAGE_KEY_PEOPLE, []);
       const medications = await loadSecure<Medication[]>(STORAGE_KEY_MEDS, []);
       const documents = await loadSecure<Document[]>(STORAGE_KEY_DOCS, []);
-      const link = readLink();
-      applySyncState(link && (await loadSyncState(link, { people, medications, documents })));
       const attached = await attachPhotos({ medications, documents });
       attached.adopt();
       loaded = { people, medications: attached.medications, documents: attached.documents };
@@ -358,80 +319,36 @@ const App: React.FC = () => {
     }
   };
 
-  // --- SHAREABLE EXPORT (unlocked, portable to another device/app) ---
-  // Unlike handleBackup above, this file is NOT sealed by this device's
-  // vault -- it's plain JSON so a sibling's phone can
-  // open it without knowing this device's PIN.
-  const [shareSelection, setShareSelection] = useState<Set<string>>(new Set());
-  const [sharing, setSharing] = useState(false);
-  const [importingShare, setImportingShare] = useState(false);
-
-  const openSharePicker = () => {
-    setShareSelection(new Set(state.people.map(p => p.id)));
-    setShowSharePicker(true);
-  };
-
-  const toggleSharePerson = (id: string) => {
-    setShareSelection(prev => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id); else next.add(id);
-      return next;
-    });
-  };
-
-  const handleShareExport = async () => {
-    if (sharing || shareSelection.size === 0) return;
-    setSharing(true);
+  // --- SHARING ONE PERSON'S RECORD ---
+  const handleOpenShareFile = async (file: File): Promise<void> => {
+    let json: unknown;
     try {
-      const share = buildShareExport(state.people, state.medications, state.documents, Array.from(shareSelection));
-      const dataStr = JSON.stringify(share, null, 2);
-      const date = new Date().toISOString().slice(0, 10);
-      const filename = `FamilyCare_Share_${date}.json`;
-
-      const outcome = await downloadOrShareFile(
-        filename,
-        dataStr,
-        'application/json',
-        'Family Care Hub Shared Records'
-      );
-
-      setShowSharePicker(false);
-      if (outcome === 'downloaded') {
-        alert("Share file saved to your Downloads folder! Anyone with the app can import it -- no PIN needed.");
-      }
-    } finally {
-      setSharing(false);
+      json = JSON.parse(await file.text());
+    } catch {
+      alert('That file is not a Family Care Hub share file.');
+      return;
     }
+    // The app may have locked while the file was being read.
+    if (!cryptoService.isUnlocked()) return;
+    if (isSealedShare(json)) {
+      setDialog({ kind: 'receive', file: json });
+      return;
+    }
+    // Unencrypted files made before v1.4. They carry no ids, so everyone in
+    // them is added as a new profile.
+    if (!isShareExport(json)) {
+      alert('That file is not a Family Care Hub share file.');
+      return;
+    }
+    const { counts, ...records } = applyShareImport(json, state.people, state.medications, state.documents);
+    setState(prev => ({ ...prev, ...records }));
+    setBackupReminder(`Added ${counts.people} profile(s). Backup recommended.`);
   };
 
-  const handleImportShare = async (file: File): Promise<void> => {
-    setImportingShare(true);
-    try {
-      const text = await file.text();
-      const json = JSON.parse(text);
-      if (!isShareExport(json)) {
-        alert('That file is not a Family Care Hub share file.');
-        return;
-      }
-      const result = applyShareImport(json, state.people, state.medications, state.documents);
-      setState(prev => ({
-        ...prev,
-        people: result.people,
-        medications: result.medications,
-        documents: result.documents,
-      }));
-      setBackupReminder(`Imported ${result.counts.people} people. Backup recommended.`);
-      alert(`Imported ${result.counts.people} people, ${result.counts.medications} medications, and ${result.counts.documents} documents.`);
-    } catch (e) {
-      if (e instanceof SyntaxError) {
-        alert('That file is not a valid backup file.');
-      } else {
-        console.error('Share import failed', e);
-        alert('Import failed.');
-      }
-    } finally {
-      setImportingShare(false);
-    }
+  const handleReceived = (records: Records, message: string) => {
+    setState(prev => ({ ...prev, ...records }));
+    setBackupReminder(`${message} Backup recommended.`);
+    closeDialog();
   };
 
   const handleSelectPerson = (id: string) => {
@@ -450,119 +367,6 @@ const App: React.FC = () => {
     setState(prev => ({ ...prev, settings }));
   };
 
-  // --- SYNC (through the caregivers' own Google Drive; no server of ours) ---
-  const loadStoredRecords = async (): Promise<StoredRecords> => ({
-    people: await loadSecure<Person[]>(STORAGE_KEY_PEOPLE, []),
-    medications: await loadSecure<Medication[]>(STORAGE_KEY_MEDS, []),
-    documents: await loadSecure<Document[]>(STORAGE_KEY_DOCS, []),
-  });
-
-  const beginSyncRound = async (): Promise<SyncRoundHost | null> => {
-    await pendingSave.current;
-    const started = syncState.current;
-    // After a failed save the disk is behind the screen. Do not spread that.
-    if (!started || saveFailed || !cryptoService.isUnlocked()) return null;
-    const generation = saveGeneration.current;
-    const notes = notesGeneration.current;
-    // Normally a no-op: each save already recorded its changes.
-    const replica = absorb(started.replica, await loadStoredRecords());
-
-    const commit = async (next: SyncState, recordsChanged: boolean): Promise<boolean> => {
-      const sealedSync = await sealSecure(next);
-      const stale = () =>
-        generation !== saveGeneration.current || notes !== notesGeneration.current || !cryptoService.isUnlocked();
-
-      if (!recordsChanged) {
-        if (stale()) return false;
-        commitSealed(SYNC_STATE_KEY, sealedSync);
-        applySyncState(next);
-        return true;
-      }
-
-      const records = toRecords(next.replica.items);
-      const sealed = {
-        [STORAGE_KEY_PEOPLE]: await sealSecure(records.people),
-        [STORAGE_KEY_MEDS]: await sealSecure(records.medications),
-        [STORAGE_KEY_DOCS]: await sealSecure(records.documents),
-      };
-      const attached = await attachPhotos(records);
-      // From here on nothing is awaited, so no edit can land in between. An open
-      // form still holds the old values and would write them back when saved.
-      if (stale() || formOpen.current) return false;
-      for (const [key, value] of Object.entries(sealed)) commitSealed(key, value);
-      commitSealed(SYNC_STATE_KEY, sealedSync);
-      attached.adopt();
-      const loaded = { people: records.people, medications: attached.medications, documents: attached.documents };
-      savedRecords.current = loaded;
-      setPhotosUnavailable(attached.unavailable);
-      applySyncState(next);
-      setState(prev => {
-        const personGone = prev.view === ViewState.PERSON_DETAIL && !loaded.people.some(p => p.id === prev.activePersonId);
-        return { ...prev, ...loaded, ...(personGone && { view: ViewState.DASHBOARD, activePersonId: null }) };
-      });
-      return true;
-    };
-    return { state: { ...started, replica }, commit };
-  };
-
-  const handleLinked = async () => {
-    await pendingSave.current;
-    const link = readLink();
-    if (!link) return;
-    applySyncState(await loadSyncState(link, await loadStoredRecords()));
-  };
-
-  const formIsOpen = dialog !== null;
-  const formOpen = useRef(false);
-  useEffect(() => {
-    formOpen.current = formIsOpen;
-  }, [formIsOpen]);
-
-  const sync = useDriveSync({
-    unlocked: state.view !== ViewState.LOCKED,
-    dialogOpen: formIsOpen,
-    saveCount,
-    beginRound: beginSyncRound,
-    onLinked: handleLinked,
-    onUnlinked: () => applySyncState(null),
-  });
-
-  // Removes notes the user has dealt with, keeping any others. The in-memory part
-  // is synchronous, so an edit made right after this saves the shorter list.
-  const keepSyncNotes = async (conflicts: Conflict[], revived: string[]) => {
-    if (!syncState.current) return;
-    notesGeneration.current++;
-    applySyncState({ ...syncState.current, conflicts, revived });
-    try {
-      await pendingSave.current;
-      const latest: SyncState | null = syncState.current;
-      const sealed = await sealSecure(latest);
-      if (latest && syncState.current === latest) commitSealed(SYNC_STATE_KEY, sealed);
-    } catch (e) {
-      console.error('Could not save sync notes', e);
-    }
-  };
-
-  const handleUseOther = (conflict: Conflict) => {
-    void keepSyncNotes(syncNotes.conflicts.filter(c => c !== conflict), syncNotes.revived);
-    const change = <T extends { id: string }>(records: T[]): T[] =>
-      records.map(r => (r.id === conflict.id ? { ...r, [conflict.field]: conflict.other } : r));
-    setState(prev => ({ ...prev, [conflict.collection]: change<{ id: string }>(prev[conflict.collection]) }));
-  };
-
-  const handleInviteCaregiver = async () => {
-    const code = await sync.createInvite();
-    if (code) setInviteCode(code);
-  };
-
-  const handleJoinVault = async (code: string, pin: string): Promise<string | null> => {
-    const result = await sync.join(code, pin);
-    if ('error' in result) return result.error;
-    setShowJoinVault(false);
-    setRecoveryCode(result.recoveryCode);
-    return null;
-  };
-
   // --- Record editing ---
   const activePerson = state.people.find(p => p.id === state.activePersonId);
 
@@ -570,7 +374,7 @@ const App: React.FC = () => {
     setState(prev => ({
       ...prev,
       people: id
-        ? prev.people.map(p => (p.id === id ? { ...p, ...input } : p))
+        ? prev.people.map(p => (p.id === id ? editPerson(p, input) : p))
         : [...prev.people, { id: crypto.randomUUID(), ...input }],
     }));
     setBackupReminder(id ? 'Profile updated. Backup recommended.' : 'Profile created. Backup recommended.');
@@ -596,7 +400,7 @@ const App: React.FC = () => {
       medications: id
         ? prev.medications.map(m => (m.id === id
           // A new photo replaces one that could not be loaded.
-          ? { ...m, ...input, labelPhotoId: input.labelPhotoData ? undefined : m.labelPhotoId }
+          ? editMedication(m, { ...input, labelPhotoId: input.labelPhotoData ? undefined : m.labelPhotoId })
           : m))
         : [...prev.medications, { id: crypto.randomUUID(), personId, ...input }],
     }));
@@ -606,7 +410,7 @@ const App: React.FC = () => {
 
   const handleDeleteMedication = (medication: Medication) => {
     if (!window.confirm(`Delete ${medication.name}? This cannot be undone.`)) return;
-    setState(prev => ({ ...prev, medications: prev.medications.filter(m => m.id !== medication.id) }));
+    setState(prev => ({ ...prev, ...removeMedication(prev, medication.id) }));
     closeDialog();
   };
 
@@ -621,7 +425,7 @@ const App: React.FC = () => {
 
   const handleDeleteDocument = (id: string) => {
     if (!window.confirm('Delete this document? This cannot be undone.')) return;
-    setState(prev => ({ ...prev, documents: prev.documents.filter(d => d.id !== id) }));
+    setState(prev => ({ ...prev, ...removeDocument(prev, id) }));
   };
 
   // Back button. Dialogs add their own layers on top of these. The dashboard and
@@ -637,10 +441,6 @@ const App: React.FC = () => {
   // has to be seen exactly once.
   if (recoveryCode) {
     return <RecoveryCodeModal code={recoveryCode} onConfirmed={handleRecoveryCodeSaved} />;
-  }
-
-  if (inviteCode) {
-    return <InviteCodeModal code={inviteCode} onClose={() => setInviteCode(null)} />;
   }
 
   // Raised above the "Add" button in the bottom-right corner.
@@ -677,22 +477,6 @@ const App: React.FC = () => {
           </button>
         </div>
       )}
-
-      {sync.linked && state.view !== ViewState.LOCKED && state.view !== ViewState.SETTINGS && (!sync.connected || sync.error) && (
-        <div role="status" className="bg-surface border border-amber-500/40 shadow-2xl rounded-2xl p-4 flex items-center justify-between gap-3">
-          <CloudOff className="w-5 h-5 text-amber-500 shrink-0" />
-          <p className="flex-1 text-sm font-semibold text-mainText">
-            {sync.connected ? sync.error : 'Sync is paused. Reconnect to share changes.'}
-          </p>
-          <button
-            onClick={() => (sync.connected ? sync.syncNow() : void sync.connect())}
-            disabled={sync.busy}
-            className="px-3 py-1.5 bg-accent text-white rounded-lg text-xs font-bold shrink-0 disabled:opacity-60"
-          >
-            {sync.connected ? 'Retry' : 'Reconnect'}
-          </button>
-        </div>
-      )}
     </div>
   );
 
@@ -711,17 +495,7 @@ const App: React.FC = () => {
         <PinPad
           onUnlock={handleUnlock}
           onForgotPin={() => setShowRecovery(true)}
-          onJoinVault={() => setShowJoinVault(true)}
-          cloudSyncAvailable={syncAvailable}
         />
-        {showJoinVault && (
-          <JoinVaultModal
-            busy={sync.busy}
-            onChooseFiles={sync.chooseFiles}
-            onJoin={handleJoinVault}
-            onCancel={() => setShowJoinVault(false)}
-          />
-        )}
         {toasts}
       </>
     );
@@ -760,6 +534,7 @@ const App: React.FC = () => {
           documents={state.documents.filter(d => d.personId === activePerson.id)}
           onBack={handleBack}
           onBackup={() => void handleBackup()}
+          onShare={() => setDialog({ kind: 'share', id: activePerson.id })}
           onEdit={() => setDialog({ kind: 'person', id: activePerson.id })}
           onAddMedication={() => setDialog({ kind: 'medication' })}
           onEditMedication={(id) => setDialog({ kind: 'medication', id })}
@@ -780,12 +555,9 @@ const App: React.FC = () => {
           onLock={handleLock}
           onErase={handleErase}
           lastBackup={lastBackup}
-          onOpenSharePicker={openSharePicker}
-          onImportShare={handleImportShare}
-          importingShare={importingShare}
+          onShareRecord={() => setDialog({ kind: 'share' })}
+          onOpenShareFile={(file) => void handleOpenShareFile(file)}
           persistentStorageGranted={persistentStorageGranted}
-          sync={syncAvailable ? sync : null}
-          onInviteCaregiver={() => void handleInviteCaregiver()}
         />
       )}
 
@@ -816,48 +588,9 @@ const App: React.FC = () => {
       )}
       {dialog?.kind === 'image' && <ImageViewer image={dialog.image} onClose={closeDialog} />}
 
-      {!dialog && !showSharePicker && syncNotes.conflicts.length + syncNotes.revived.length > 0 && (
-        <SyncReview
-          conflicts={syncNotes.conflicts}
-          revived={syncNotes.revived}
-          records={state}
-          onUseOther={handleUseOther}
-          onDone={() => void keepSyncNotes([], [])}
-        />
-      )}
-
-      {showSharePicker && (
-        <Modal title="Share Records" onClose={() => setShowSharePicker(false)}>
-            <p className="text-sm text-mutedText mb-4">
-              Choose who to include. This file is <strong>not locked to your PIN</strong> --
-              anyone with the app can open it. Only the selected people's medications and
-              documents go in the file.
-            </p>
-            <div className="space-y-2 max-h-64 overflow-y-auto mb-5">
-              {state.people.map(p => (
-                <label
-                  key={p.id}
-                  className="flex items-center gap-3 p-3 rounded-lg border border-borderColor hover:bg-surface-hover cursor-pointer"
-                >
-                  <input
-                    type="checkbox"
-                    checked={shareSelection.has(p.id)}
-                    onChange={() => toggleSharePerson(p.id)}
-                    className="w-4 h-4 accent-accent"
-                  />
-                  <span className="text-mainText">{p.name}</span>
-                </label>
-              ))}
-            </div>
-            <button
-              onClick={handleShareExport}
-              disabled={sharing || shareSelection.size === 0}
-              className="w-full bg-accent text-white font-bold py-3 rounded-lg hover:opacity-90 transition-colors flex items-center justify-center gap-2 disabled:opacity-60"
-            >
-              <Download className="w-4 h-4" />
-              {sharing ? 'Preparing…' : `Share (${shareSelection.size} of ${state.people.length})`}
-            </button>
-        </Modal>
+      {dialog?.kind === 'share' && <ShareRecord records={state} personId={dialog.id} onClose={closeDialog} />}
+      {dialog?.kind === 'receive' && (
+        <ReceiveRecord file={dialog.file} records={state} onSave={handleReceived} onClose={closeDialog} />
       )}
 
       {toasts}

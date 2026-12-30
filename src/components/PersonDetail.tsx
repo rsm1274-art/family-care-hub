@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import type { Person, Medication, Document } from '../types';
-import { ArrowLeft, Pill, Info, Plus, AlertTriangle, Stethoscope, Shield, Pencil, Eye, QrCode, FileText, Phone, Trash2, Download } from 'lucide-react';
+import { ArrowLeft, Pill, Info, Plus, AlertTriangle, Stethoscope, Shield, Pencil, Eye, QrCode, FileText, Phone, Trash2, Download, Share2 } from 'lucide-react';
 
 interface PersonDetailProps {
   person: Person;
@@ -15,6 +15,7 @@ interface PersonDetailProps {
   onAddDocument: () => void;
   onDeleteDocument: (id: string) => void;
   onBackup: () => void;
+  onShare: () => void;
 }
 
 const PhoneLink: React.FC<{ number: string }> = ({ number }) => (
@@ -31,7 +32,7 @@ const DOCUMENT_LABELS: Record<Document['type'], string> = {
 
 export const PersonDetail: React.FC<PersonDetailProps> = ({
   person, medications, documents, onBack, onAddMedication, onEdit, onViewImage, onEditMedication,
-  onShowEmergencyInfo, onAddDocument, onDeleteDocument, onBackup,
+  onShowEmergencyInfo, onAddDocument, onDeleteDocument, onBackup, onShare,
 }) => {
   const [activeTab, setActiveTab] = useState<'info' | 'meds' | 'docs'>('meds');
 
@@ -46,6 +47,13 @@ export const PersonDetail: React.FC<PersonDetailProps> = ({
           <h2 className="text-xl font-bold text-mainText truncate">{person.name}</h2>
         </div>
         <div className="flex shrink-0">
+          <button
+            onClick={onShare}
+            className="p-2 text-accent hover:bg-surface-hover rounded-full transition-colors"
+            aria-label="Share Record"
+          >
+            <Share2 className="w-5 h-5" />
+          </button>
           <button
             onClick={onBackup}
             className="p-2 text-accent hover:bg-surface-hover rounded-full transition-colors"

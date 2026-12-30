@@ -1,6 +1,6 @@
 # Family Care Hub: Project State
 
-**Last updated:** December 29, 2026 (v1.3.0)
+**Last updated:** December 30, 2026 (v1.4.0)
 
 `docs/HANDOFF.md` is the August 2026 handoff. It is kept for its design history and is out of date.
 
@@ -30,32 +30,29 @@ Node 22.12 or later is required. `.github/workflows/ci.yml` runs lint, tests and
 5. **Never call `localStorage.clear()` or delete caches without the prefix check.** Every project on the same github.io origin shares both.
 6. **The service worker must precache every built file.** `vite.config.ts` fills in the list and fails the build if it cannot.
 7. **The emergency text must say when something is missing or cut.** Silence could be read as "no allergies".
-8. **The Terms page must stay true of the code.** Sync wording switches on `syncAvailable`.
+8. **The Terms page must stay true of the code.**
 9. **Store photos before the records that name them, and delete them after.** A photo that cannot be read keeps its id and never blocks the medical text.
 10. **Backups must include photos** (`fch_photos`) and must report any they could not read.
 11. **Every new screen or dialog must call `useBackLayer`**, or the Back button skips it. `Modal` already does.
+12. **Change shared fields only through `sharedRecord.ts`** (`editPerson`, `editMedication`, `removeMedication`, `removeDocument`). They record the edit history that merging depends on. An edit made any other way can look like no edit at all.
+13. **A medication merges as one unit.** Merging its fields separately could produce a dose nobody entered.
+14. **Nothing from a shared file is saved until the user approves it.**
 
-12. **Never apply remote changes while a form is open**, and never `await` between checking for local edits and applying them. Either would let old values overwrite new ones.
+## Sharing one record
 
-## Google Drive sync
+v1.4.0 replaced Google Drive sync, which was never turned on. The last version with it is commit `ca038ac`.
 
-Off until `VITE_GOOGLE_CLIENT_ID` and `VITE_GOOGLE_API_KEY` are set as repository variables.
+- `src/services/shareFile.ts`: the encrypted file, password rules, and validation of what comes out.
+- `src/services/sharedRecord.ts`: comparing and merging. Pure functions. Each value has a stamp for its last edit and a list of the stamps it replaced. If their value has seen my stamp, they updated mine. If neither has seen the other's, it is a conflict and the user decides.
+- `src/components/ShareRecord.tsx` and `ReceiveRecord.tsx`: the two screens.
 
-- `src/services/sync/replica.ts`: the merge. Pure functions with a stamp per field and a tombstone per deletion. A randomized test checks that devices always converge, even when uploads are lost.
-- `src/services/sync/syncEngine.ts`: one round of download, merge, save, upload.
-- `src/services/sync/googleDrive.ts`: sign-in, file picker, two fixed files.
-- `src/useDriveSync.ts`: when to sync, and connection state.
+Record ids stay the same on both devices, which is how a second share finds the first. If both people typed the record in themselves, the receiver confirms the match once and the local ids change to the sender's.
 
-**Not yet proven.** Automated tests use a simulated Google. Before turning sync on for families, test on two phones with two real Google accounts:
+Files are named `.txt` because Chrome's share sheet on Android does not accept `.json`.
 
-1. Connect on phone A, share the folder, invite, and join on phone B. This proves the picker gives B lasting access to files A owns.
-2. Turn on airplane mode on both. Change different fields of one person, then reconnect both. Both changes should appear on both phones.
-3. Repeat with the same field. The second phone should show both values.
-4. Add a photo on each phone and confirm it appears on the other.
-5. Reload B and tap Reconnect. It should not ask for the files again.
-6. Unshare the folder. B should show an error and keep its records.
+Unencrypted share files from before v1.4 can still be opened, but always add new profiles. The app no longer creates them, so the old desktop app cannot open new files.
 
-Known limits: Google requires a reconnect tap after a reload and about hourly; a removed caregiver keeps the key and what they already have; the photos file is uploaded whole when a photo is added.
+**Not yet tested on real phones:** sending through the share sheet and picking the received file, on both iPhone and Android.
 
 ## Possible next steps
 

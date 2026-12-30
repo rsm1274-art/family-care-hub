@@ -3,7 +3,6 @@ import { render, screen, cleanup } from '@testing-library/react';
 import { Settings } from './Settings';
 
 const NOOP = () => {};
-const NOOP_ASYNC = async () => {};
 const SETTINGS = { theme: 'dark' as const, highContrast: false, largeText: false };
 
 const renderSettings = (lastBackup: string | null) =>
@@ -17,11 +16,8 @@ const renderSettings = (lastBackup: string | null) =>
       onLock={NOOP}
       onErase={NOOP}
       lastBackup={lastBackup}
-      onOpenSharePicker={NOOP}
-      onImportShare={NOOP_ASYNC}
-      importingShare={false}
-      sync={null}
-      onInviteCaregiver={NOOP}
+      onShareRecord={NOOP}
+      onOpenShareFile={NOOP}
     />,
   );
 

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { defineConfig, loadEnv, type Plugin } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 
@@ -10,20 +10,18 @@ const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 
 /**
  * Content Security Policy, build only (Vite's dev client needs inline scripts).
  * `connect-src 'self'` makes the browser itself enforce the "records never
- * leave this device" promise. Google's hosts are added only when cloud sync is
- * configured for the build.
+ * leave this device" promise.
  */
-const contentSecurityPolicy = (cloudSync: boolean): Plugin => {
-  const google = (hosts: string) => (cloudSync ? ` ${hosts}` : '');
+const contentSecurityPolicy = (): Plugin => {
   const policy = [
     "default-src 'self'",
-    `script-src 'self'${google('https://accounts.google.com https://apis.google.com')}`,
-    // React inline styles and Google's sign-in popup both need this.
-    `style-src 'self' 'unsafe-inline'${google('https://accounts.google.com')}`,
+    "script-src 'self'",
+    // React inline styles need this.
+    "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:",
     "media-src 'self' blob:",
-    `connect-src 'self'${google('https://accounts.google.com https://www.googleapis.com')}`,
-    `frame-src ${cloudSync ? 'https://accounts.google.com https://docs.google.com' : "'none'"}`,
+    "connect-src 'self'",
+    "frame-src 'none'",
     "object-src 'none'",
     "base-uri 'none'",
     "form-action 'self'",
@@ -78,24 +76,16 @@ const serviceWorkerPrecache = (): Plugin => {
   };
 };
 
-export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, process.cwd(), 'VITE_');
-  return {
-    server: {
-      port: 3000,
-      // Bind to localhost only. Binding to 0.0.0.0 exposes the dev server to
-      // everyone on the local network, which turns Vite's dev-server file-read
-      // advisories into a real risk on untrusted wifi. For device testing, opt
-      // in per-run instead: `npm run dev -- --host`.
-    },
-    // GitHub Pages serves the app from this subpath.
-    base: '/family-care-hub/',
-    plugins: [
-      react(),
-      tailwindcss(),
-      contentSecurityPolicy(Boolean(env.VITE_GOOGLE_CLIENT_ID && env.VITE_GOOGLE_API_KEY)),
-      serviceWorkerPrecache(),
-    ],
-    define: { __APP_VERSION__: JSON.stringify(pkg.version) },
-  };
+export default defineConfig({
+  server: {
+    port: 3000,
+    // Bind to localhost only. Binding to 0.0.0.0 exposes the dev server to
+    // everyone on the local network, which turns Vite's dev-server file-read
+    // advisories into a real risk on untrusted wifi. For device testing, opt
+    // in per-run instead: `npm run dev -- --host`.
+  },
+  // GitHub Pages serves the app from this subpath.
+  base: '/family-care-hub/',
+  plugins: [react(), tailwindcss(), contentSecurityPolicy(), serviceWorkerPrecache()],
+  define: { __APP_VERSION__: JSON.stringify(pkg.version) },
 });
