@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ViewState } from './types';
 import type { AppState, Person, Medication, Document, SettingsState } from './types';
 import { PinPad } from './components/PinPad';
+import { BackupModal } from './components/BackupModal';
 import { Dashboard } from './components/Dashboard';
 import { PersonDetail } from './components/PersonDetail';
 import { PersonForm, type PersonInput } from './components/PersonForm';
@@ -15,16 +16,17 @@ import { Settings } from './components/Settings';
 import { Terms } from './components/Terms';
 import { AlertTriangle, X } from 'lucide-react';
 import { cryptoService } from './services/cryptoService';
-import { isEncrypted, loadSecure, sealSecure, commitSealed, checkStoragePersistence, requestPersistentStorage } from './services/secureStorage';
+import { isEncrypted, loadSecure, sealSecure, commitAll, checkStoragePersistence, requestPersistentStorage } from './services/secureStorage';
 import { needsMigration, migrateToV2 } from './services/migrateVault';
 import { RecoveryCodeModal } from './components/RecoveryCodeModal';
 import { RecoverAccess } from './components/RecoverAccess';
-import { applyShareImport, isShareExport, downloadOrShareFile } from './services/shareExport';
+import { applyShareImport, isShareExport } from './services/shareExport';
 import { isSealedShare } from './services/shareFile';
 import { editMedication, editPerson, removeDocument, removeMedication, type Records } from './services/sharedRecord';
-import { buildBackup } from './services/backup';
+import { rekeyVault } from './services/rekey';
+import { pinProblem } from './services/pinRules';
 import { clearPhotos } from './services/photoStore';
-import { attachPhotos, detachPhotos, forgetPhotos, photosCommitted, referencedPhotoIds } from './services/recordPhotos';
+import { attachPhotos, detachPhotos, forgetPhotos, photosCommitted } from './services/recordPhotos';
 import { loadSettings, saveSettings } from './services/settingsStorage';
 import {
   eraseAllData, LAST_BACKUP_KEY, RECORD_KEYS, STORAGE_KEY_DOCS, STORAGE_KEY_MEDS, STORAGE_KEY_PEOPLE,
@@ -33,15 +35,33 @@ import { VAULT_STORAGE_KEY } from './services/vaultTypes';
 import { useAutoLock } from './useAutoLock';
 import { useBackLayer } from './useBackLayer';
 
+/** How long locking waits for a save before warning instead. */
+const SAVE_WAIT_MS = 15_000;
+
+const RECORD_LABELS: Record<string, string> = {
+  [STORAGE_KEY_PEOPLE]: 'profiles', [STORAGE_KEY_MEDS]: 'medications', [STORAGE_KEY_DOCS]: 'documents',
+};
+
 /** The one dialog open, if any. */
 type Dialog =
   | { kind: 'person'; id?: string }
   | { kind: 'medication'; id?: string }
   | { kind: 'document' }
   | { kind: 'emergency' }
+  | { kind: 'backup' }
   | { kind: 'share'; id?: string }
   | { kind: 'receive'; file: React.ComponentProps<typeof ReceiveRecord>['file'] }
   | { kind: 'image'; image: string };
+
+/** Blocks editing and Back while everything is re-encrypted. */
+const RekeyNotice: React.FC = () => {
+  useBackLayer(() => {});
+  return (
+    <div role="alert" className="fixed inset-0 z-[90] bg-black/85 flex items-center justify-center p-6 text-center text-white font-semibold">
+      Encrypting your records again. Keep the app open.
+    </div>
+  );
+};
 
 const App: React.FC = () => {
   const [state, setState] = useState<AppState>(() => ({
@@ -59,7 +79,10 @@ const App: React.FC = () => {
   // Set after setup, migration, or recovery; cleared once the user confirms
   // they have saved it. Never persisted.
   const [recoveryCode, setRecoveryCode] = useState<string | null>(null);
-  const [showRecovery, setShowRecovery] = useState(false);
+  // Open while locked: entering a recovery code, or choosing a PIN after a restore.
+  const [recovery, setRecovery] = useState<'code' | 'restored' | null>(null);
+  const [rekeying, setRekeying] = useState(false);
+  const [weakPin, setWeakPin] = useState(false);
   const [persistentStorageGranted, setPersistentStorageGranted] = useState(false);
   const [backupReminder, setBackupReminder] = useState<string | null>(null);
   const [saveFailed, setSaveFailed] = useState(false);
@@ -140,9 +163,9 @@ const App: React.FC = () => {
         // be the session key.
         if (cancelled || generation !== saveGeneration.current) return;
 
-        commitSealed(STORAGE_KEY_PEOPLE, sealedPeople);
-        commitSealed(STORAGE_KEY_MEDS, sealedMeds);
-        commitSealed(STORAGE_KEY_DOCS, sealedDocs);
+        commitAll({
+          [STORAGE_KEY_PEOPLE]: sealedPeople, [STORAGE_KEY_MEDS]: sealedMeds, [STORAGE_KEY_DOCS]: sealedDocs,
+        });
         photosCommitted(stored.photoIds);
         savedRecords.current = { people, medications, documents };
         setSaveFailed(false);
@@ -166,6 +189,10 @@ const App: React.FC = () => {
     forgetPhotos();
     savedRecords.current = null;
     setDialog(null);
+    setRecovery(null);
+    // If it was not confirmed, the next unlock issues another.
+    setRecoveryCode(null);
+    setWeakPin(false);
     setBackupReminder(null);
     setSaveFailed(false);
     setState((prev) => ({
@@ -179,17 +206,27 @@ const App: React.FC = () => {
   }, []);
 
   const lockAfterSaving = async () => {
-    await pendingSave.current;
-    lockNow();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stalled = new Promise<true>((resolve) => { timer = setTimeout(() => resolve(true), SAVE_WAIT_MS); });
+    const timedOut = await Promise.race([pendingSave.current, stalled]);
+    clearTimeout(timer);
+    // Same as a failed save: say so, and let the user decide whether to lose it.
+    if (timedOut) setSaveFailed(true);
+    else lockNow();
   };
 
   const handleLock = () => {
-    if (saveFailed && !window.confirm('Your latest changes are not saved. Locking will lose them. Lock anyway?')) return;
-    void lockAfterSaving();
+    if (!saveFailed) void lockAfterSaving();
+    else if (window.confirm('Your latest changes are not saved. Locking will lose them. Lock anyway?')) lockNow();
   };
 
-  // A failed save means memory holds the only copy, so do not discard it unasked.
-  useAutoLock(state.view !== ViewState.LOCKED && !saveFailed, () => void lockAfterSaving());
+  // Covers every screen that can appear while the vault is open, including the
+  // recovery ones. A failed save means memory holds the only copy, so do not
+  // discard it unasked. Re-encrypting must not be cut off either.
+  const mayBeOpen = state.view !== ViewState.LOCKED || recovery !== null || recoveryCode !== null;
+  useAutoLock(mayBeOpen && !saveFailed && !rekeying, () => {
+    if (cryptoService.isUnlocked()) void lockAfterSaving();
+  });
 
   // Another tab changed the records. This tab's copy is now out of date and its
   // next save would overwrite the newer one, so make it reload them.
@@ -226,7 +263,9 @@ const App: React.FC = () => {
     if (wasSetup) {
       // App owns setupPin because it returns the recovery code to display.
       setRecoveryCode(await cryptoService.setupPin(pin));
-    } else if (needsMigration()) {
+      return loadRecords(true);
+    }
+    if (needsMigration()) {
       try {
         setRecoveryCode(await migrateToV2(pin, RECORD_KEYS));
       } catch (e) {
@@ -236,14 +275,37 @@ const App: React.FC = () => {
         cryptoService.lock();
         return false;
       }
+      setWeakPin(pinProblem(pin) !== null);
+      return loadRecords(true); // v1 did not store documents
     }
 
-    return loadRecords();
+    if (!(await loadRecords())) return false;
+    setWeakPin(pinProblem(pin) !== null);
+    if (cryptoService.recoveryUnconfirmed()) {
+      // The app closed while the last code was on screen, so it may be lost.
+      try {
+        setRecoveryCode(await cryptoService.replaceRecoveryCode());
+      } catch (e) {
+        console.error('Could not issue a new recovery code', e); // retried on the next unlock
+      }
+    }
+    return true;
   };
 
   // Shared by the unlock path and by recovery, which also lands with an open
   // vault but a still-locked view.
-  const loadRecords = async (): Promise<boolean> => {
+  const loadRecords = async (mayLackRecords = false): Promise<boolean> => {
+    // Every save writes all three lists. A missing one was lost, and showing it
+    // as empty could be read as "takes no medications".
+    const missing = RECORD_KEYS.filter((key) => !localStorage.getItem(key)).map((key) => RECORD_LABELS[key]);
+    if (!mayLackRecords && missing.length > 0 && !window.confirm(
+      `Some data is missing: ${missing.join(', ')}. This can happen if the browser removed it or a backup was incomplete. ` +
+      'If you continue, the missing part will be empty. To look for a better backup first, choose Cancel.',
+    )) {
+      lockNow();
+      return false;
+    }
+
     let loaded: Records;
     let photosNeedMoving: boolean;
 
@@ -264,10 +326,10 @@ const App: React.FC = () => {
       // Do NOT fall through to the dashboard with empty lists: the save effect
       // would immediately overwrite intact records with them. Stay locked.
       console.error("Failed to decrypt stored records", e);
-      // lock() is the load-bearing part: it makes the save effect below bail,
+      // Locking is the load-bearing part: it makes the save effect below bail,
       // so nothing overwrites the records we could not read. The return is
       // defence in depth.
-      cryptoService.lock();
+      lockNow();
       alert(
         "Your data could not be decrypted and has been left untouched. " +
         "Reload and try again, or restore from a backup."
@@ -284,27 +346,32 @@ const App: React.FC = () => {
   // the recovery path, where the view is still locked. If auto-lock fired while
   // the code was on screen, fall through to the PIN prompt instead.
   const handleRecoveryCodeSaved = async () => {
+    cryptoService.confirmRecoveryCode();
     setRecoveryCode(null);
     if (state.view === ViewState.LOCKED && cryptoService.isUnlocked()) await loadRecords();
   };
 
-  // --- GLOBAL BACKUP FUNCTION ---
-  const handleBackup = async () => {
+  /** Changes the PIN, the recovery code and the data key together. Throws if nothing changed. */
+  const handleRekey = async (pin: string): Promise<void> => {
     await pendingSave.current;
-    // The backup is a copy of what is on disk, which is missing the failed edit.
-    if (saveFailed && !window.confirm('Your latest changes are not saved, so this backup will not include them. Continue?')) return;
-    const { backup, missingPhotos } = await buildBackup(referencedPhotoIds());
-    if (missingPhotos > 0 && !window.confirm(`${missingPhotos} photo(s) could not be read and will not be in this backup. Continue?`)) return;
-    const date = new Date().toISOString().slice(0, 10);
-    const outcome = await downloadOrShareFile(
-      `FamilyCare_Backup_${date}.json`,
-      JSON.stringify(backup, null, 2),
-      'application/json',
-      'Family Care Hub Encrypted Backup'
-    );
-    // Closing the share sheet saves nothing, so it must not count as a backup.
-    if (outcome === 'dismissed') return;
+    if (saveFailed) throw new Error('The latest changes are not saved yet.');
+    const wasOpen = state.view !== ViewState.LOCKED;
+    setRekeying(true);
+    try {
+      setRecoveryCode(await rekeyVault(pin));
+      setRecovery(null);
+      setWeakPin(false);
+      setBackupReminder('Your old backups do not match the new PIN and key. Make a new backup.');
+      // Photos have new ids, so what is in memory is out of date.
+      if (wasOpen) await loadRecords(true);
+    } finally {
+      setRekeying(false);
+    }
+  };
 
+  // --- BACKUP ---
+  const openBackup = () => setDialog({ kind: 'backup' });
+  const handleBackedUp = () => {
     const stampedAt = new Date().toISOString();
     try {
       localStorage.setItem(LAST_BACKUP_KEY, stampedAt);
@@ -313,10 +380,6 @@ const App: React.FC = () => {
     }
     setLastBackup(stampedAt);
     setBackupReminder(null);
-
-    if (outcome === 'downloaded') {
-      alert("Backup saved to your Downloads folder.");
-    }
   };
 
   // --- SHARING ONE PERSON'S RECORD ---
@@ -341,6 +404,11 @@ const App: React.FC = () => {
       return;
     }
     const { counts, ...records } = applyShareImport(json, state.people, state.medications, state.documents);
+    const names = records.people.slice(state.people.length).map((p) => p.name).join(', ');
+    if (!window.confirm(
+      `This is an older share file with no password, so the app cannot tell whether someone changed it. Open it only if you know who sent it.\n\n` +
+      `Add ${counts.people} new profile(s) (${names}), with ${counts.medications} medication(s)?`,
+    )) return;
     setState(prev => ({ ...prev, ...records }));
     setBackupReminder(`Added ${counts.people} profile(s). Backup recommended.`);
   };
@@ -450,11 +518,11 @@ const App: React.FC = () => {
         <div role="status" className="bg-surface border border-accent/40 shadow-2xl rounded-2xl p-4 flex items-center justify-between gap-3">
           <div>
             <p className="text-sm font-semibold text-mainText">{backupReminder}</p>
-            <p className="text-xs text-mutedText">Save an encrypted copy in 1 tap</p>
+            <p className="text-xs text-mutedText">Save a copy with its own password</p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
             <button
-              onClick={() => void handleBackup()}
+              onClick={openBackup}
               className="px-3 py-1.5 bg-accent hover:opacity-90 text-white rounded-lg text-xs font-bold"
             >
               Backup
@@ -463,6 +531,16 @@ const App: React.FC = () => {
               <X className="w-4 h-4" />
             </button>
           </div>
+        </div>
+      )}
+
+      {weakPin && state.view !== ViewState.LOCKED && (
+        <div role="status" className="bg-surface border border-amber-500/40 shadow-2xl rounded-2xl p-4 flex items-center justify-between gap-3">
+          <AlertTriangle className="w-5 h-5 text-amber-500 shrink-0" />
+          <p className="text-sm font-semibold text-mainText">Your PIN is easy to guess. Change it in Settings.</p>
+          <button onClick={() => setWeakPin(false)} className="p-1.5 text-mutedText hover:text-mainText shrink-0" aria-label="Dismiss">
+            <X className="w-4 h-4" />
+          </button>
         </div>
       )}
 
@@ -481,11 +559,12 @@ const App: React.FC = () => {
   );
 
   if (state.view === ViewState.LOCKED) {
-    if (showRecovery) {
+    if (recovery) {
       return (
         <RecoverAccess
-          onRecovered={(code) => { setShowRecovery(false); setRecoveryCode(code); }}
-          onCancel={() => setShowRecovery(false)}
+          restored={recovery === 'restored'}
+          onNewPin={handleRekey}
+          onCancel={() => setRecovery(null)}
           onErase={handleErase}
         />
       );
@@ -494,7 +573,8 @@ const App: React.FC = () => {
       <>
         <PinPad
           onUnlock={handleUnlock}
-          onForgotPin={() => setShowRecovery(true)}
+          onForgotPin={() => setRecovery('code')}
+          onRestored={() => setRecovery('restored')}
         />
         {toasts}
       </>
@@ -522,7 +602,7 @@ const App: React.FC = () => {
           onAddPerson={() => setDialog({ kind: 'person' })}
           onSelectPerson={handleSelectPerson}
           onOpenSettings={() => goTo(ViewState.SETTINGS)}
-          onBackup={() => void handleBackup()}
+          onBackup={openBackup}
           onLock={handleLock}
         />
       )}
@@ -533,7 +613,7 @@ const App: React.FC = () => {
           medications={state.medications.filter(m => m.personId === activePerson.id)}
           documents={state.documents.filter(d => d.personId === activePerson.id)}
           onBack={handleBack}
-          onBackup={() => void handleBackup()}
+          onBackup={openBackup}
           onShare={() => setDialog({ kind: 'share', id: activePerson.id })}
           onEdit={() => setDialog({ kind: 'person', id: activePerson.id })}
           onAddMedication={() => setDialog({ kind: 'medication' })}
@@ -551,7 +631,7 @@ const App: React.FC = () => {
           onUpdateSettings={handleUpdateSettings}
           onBack={() => goTo(ViewState.DASHBOARD)}
           onOpenTerms={() => goTo(ViewState.TERMS)}
-          onNewRecoveryCode={setRecoveryCode}
+          onRekey={handleRekey}
           onLock={handleLock}
           onErase={handleErase}
           lastBackup={lastBackup}
@@ -588,11 +668,21 @@ const App: React.FC = () => {
       )}
       {dialog?.kind === 'image' && <ImageViewer image={dialog.image} onClose={closeDialog} />}
 
+      {dialog?.kind === 'backup' && (
+        <BackupModal
+          waitForSave={() => pendingSave.current}
+          unsaved={saveFailed}
+          peopleNames={state.people.map(p => p.name)}
+          onSaved={handleBackedUp}
+          onClose={closeDialog}
+        />
+      )}
       {dialog?.kind === 'share' && <ShareRecord records={state} personId={dialog.id} onClose={closeDialog} />}
       {dialog?.kind === 'receive' && (
         <ReceiveRecord file={dialog.file} records={state} onSave={handleReceived} onClose={closeDialog} />
       )}
 
+      {rekeying && <RekeyNotice />}
       {toasts}
     </div>
   );

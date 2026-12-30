@@ -35,6 +35,7 @@ const openDb = (): Promise<IDBDatabase> =>
 const run = async <T>(
   mode: IDBTransactionMode,
   work: (store: IDBObjectStore) => T,
+  entryCount = 1,
 ): Promise<T> => {
   const db = await openDb();
   try {
@@ -42,8 +43,23 @@ const run = async <T>(
       // Strict: the records that point at a photo are written right after this.
       const tx = db.transaction(STORE, mode, { durability: 'strict' });
       const result = work(tx.objectStore(STORE));
-      tx.oncomplete = () => resolve(result);
-      tx.onabort = () => reject(tx.error ?? new Error('Photo storage failed.'));
+      // A stalled write would otherwise hold up saving, and so locking, forever.
+      const timer = setTimeout(() => {
+        reject(new Error('Photo storage did not respond.'));
+        try {
+          tx.abort();
+        } catch {
+          // Already finished.
+        }
+      }, TIMEOUT_MS + entryCount * 250);
+      tx.oncomplete = () => {
+        clearTimeout(timer);
+        resolve(result);
+      };
+      tx.onabort = () => {
+        clearTimeout(timer);
+        reject(tx.error ?? new Error('Photo storage failed.'));
+      };
     });
   } finally {
     db.close();
@@ -54,12 +70,12 @@ const run = async <T>(
 export const putPhotos = (entries: Record<string, string>): Promise<void> =>
   run('readwrite', (store) => {
     for (const [id, sealed] of Object.entries(entries)) store.put(sealed, id);
-  });
+  }, Object.keys(entries).length);
 
 /** Returns the entries that exist. Missing ids are simply absent. */
 export const getPhotos = async (ids: string[]): Promise<Record<string, string>> => {
   if (ids.length === 0) return {};
-  const requests = await run('readonly', (store) => ids.map((id) => [id, store.get(id)] as const));
+  const requests = await run('readonly', (store) => ids.map((id) => [id, store.get(id)] as const), ids.length);
   const found: Record<string, string> = {};
   for (const [id, request] of requests) {
     if (typeof request.result === 'string') found[id] = request.result;

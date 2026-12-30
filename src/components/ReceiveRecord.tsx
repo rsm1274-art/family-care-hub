@@ -4,12 +4,14 @@ import {
   adoptIds, applyChanges, avoidIdClashes, bundleFor, findChanges, findLookalike, findShared, placeBundle,
   type Change, type Choice, type Records, type Shown,
 } from '../services/sharedRecord';
-import { openShare, ShareFileError, type OpenedShare } from '../services/shareFile';
-import { Field, inputClass, TextField } from './Field';
+import { PasswordFileError, type SealedFile } from '../services/passwordFile';
+import { openShare, type OpenedShare } from '../services/shareFile';
+import { Field, inputClass } from './Field';
 import { Modal } from './Modal';
+import { PasswordField } from './PasswordField';
 
 interface ReceiveRecordProps {
-  file: Parameters<typeof openShare>[0];
+  file: SealedFile;
   records: Records;
   onSave: (records: Records, message: string) => void;
   onClose: () => void;
@@ -30,7 +32,7 @@ export const ReceiveRecord: React.FC<ReceiveRecordProps> = ({ file, records, onS
     try {
       setOpened(await openShare(file, password));
     } catch (e) {
-      setError(e instanceof ShareFileError ? e.message : 'The file could not be opened.');
+      setError(e instanceof PasswordFileError ? e.message : 'The file could not be opened.');
     } finally {
       setBusy(false);
     }
@@ -42,15 +44,7 @@ export const ReceiveRecord: React.FC<ReceiveRecordProps> = ({ file, records, onS
     <Modal title="Open a Shared Record" onClose={onClose}>
       <form className="space-y-4" onSubmit={(e) => void unlock(e)}>
         <p className="text-sm text-mutedText">Enter the password from the person who sent this file. It is not your PIN.</p>
-        <TextField
-          label="File password"
-          value={password}
-          onChange={(e) => { setPassword(e.target.value); setError(''); }}
-          autoCapitalize="none"
-          autoCorrect="off"
-          spellCheck={false}
-          required
-        />
+        <PasswordField label="File password" value={password} onChange={(value) => { setPassword(value); setError(''); }} />
         {error && <p role="alert" className="text-sm text-danger font-medium">{error}</p>}
         <button
           type="submit"

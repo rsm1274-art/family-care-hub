@@ -1,4 +1,6 @@
-import { VAULT_KEYS, LEGACY_SALT_KEY, LEGACY_VALIDATION_KEY } from './cryptoService';
+import { fromBase64, toBase64 } from './base64';
+import { cryptoService, VAULT_KEYS, LEGACY_SALT_KEY, LEGACY_VALIDATION_KEY } from './cryptoService';
+import { isSealedFile, openFile, sealFile, type SealedFile } from './passwordFile';
 import { VAULT_STORAGE_KEY } from './vaultTypes';
 import { isEncrypted } from './secureStorage';
 import { deletePhotos, getPhotos, putPhotos } from './photoStore';
@@ -11,8 +13,9 @@ const PHOTOS_KEY = 'fch_photos';
 export class BackupError extends Error {}
 
 /**
- * The encrypted backup: ciphertext exactly as stored, plus the wrapped keys
- * needed to open it. Without VAULT_KEYS a restore lands in setup mode and the
+ * What goes in a backup: ciphertext exactly as stored, plus the wrapped keys
+ * needed to open it. Never save this as is, because a 6-digit PIN is all that
+ * protects it. sealBackup adds the password. Without VAULT_KEYS a restore lands in setup mode and the
  * records can never be decrypted. `missingPhotos` counts photos that could not
  * be read; the caller must tell the user rather than imply a full backup.
  */
@@ -30,6 +33,46 @@ export const buildBackup = async (photoIds: string[]) => {
   }
   backup[PHOTOS_KEY] = photos;
   return { backup, missingPhotos: photoIds.filter((id) => !(id in photos)).length };
+};
+
+const BACKUP_FORMAT = 'family-care-hub-backup';
+const BACKUP_VERSION = 3;
+
+type Contents = Awaited<ReturnType<typeof buildBackup>>['backup'];
+
+/**
+ * Encrypts a backup with its own password. The vault key goes inside, so the
+ * password alone restores it: nobody has to remember which PIN they had then.
+ */
+export const sealBackup = async (backup: Contents, password: string): Promise<string> => {
+  const raw = await crypto.subtle.exportKey('raw', cryptoService.sessionKey());
+  return sealFile(BACKUP_FORMAT, BACKUP_VERSION, { backup, key: toBase64(new Uint8Array(raw)) }, password);
+};
+
+export const isSealedBackup = (json: unknown): json is SealedFile => isSealedFile(json, BACKUP_FORMAT);
+
+/**
+ * Restores a password-protected backup and leaves the vault open, so the caller
+ * can have the user choose a new PIN. Until then the PIN from back then works.
+ */
+export const restoreSealedBackup = async (file: SealedFile, password: string): Promise<void> => {
+  const text = await openFile(file, BACKUP_VERSION, password);
+  let contents: string;
+  let key: CryptoKey;
+  try {
+    const parsed = JSON.parse(text);
+    contents = JSON.stringify(parsed.backup);
+    key = await crypto.subtle.importKey('raw', fromBase64(parsed.key), { name: 'AES-GCM' }, true, ['encrypt', 'decrypt']);
+    // Proves the key fits before anything on this device is replaced.
+    for (const value of RECORD_KEYS.map((name) => parsed.backup[name]).filter(Boolean)) {
+      const { iv, data } = JSON.parse(value);
+      await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromBase64(iv) }, key, fromBase64(data));
+    }
+  } catch {
+    throw new BackupError('That backup file is damaged.');
+  }
+  await restoreBackup(contents);
+  cryptoService.openWithKey(key);
 };
 
 const parses = (value: string): boolean => {
@@ -57,6 +100,7 @@ export const parseBackup = (fileText: string) => {
   if (!json || typeof json !== 'object' || Array.isArray(json)) {
     throw new BackupError('That file is not a Family Care Hub backup.');
   }
+  if (isSealedBackup(json)) throw new BackupError('That backup needs its password.');
   if ('format' in json) {
     throw new BackupError('That is a share file, not a backup. Set up a PIN, then open it from Settings.');
   }

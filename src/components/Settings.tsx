@@ -8,7 +8,7 @@ interface SettingsProps {
   onUpdateSettings: (settings: SettingsState) => void;
   onBack: () => void;
   onOpenTerms: () => void;
-  onNewRecoveryCode: (code: string) => void;
+  onRekey: (pin: string) => Promise<void>;
   onLock: () => void;
   onErase: () => void;
   /** ISO timestamp of the last export, or null if there has never been one. */
@@ -23,7 +23,7 @@ export const Settings: React.FC<SettingsProps> = ({
   onUpdateSettings,
   onBack,
   onOpenTerms,
-  onNewRecoveryCode,
+  onRekey,
   onLock,
   onErase,
   lastBackup,
@@ -109,7 +109,9 @@ export const Settings: React.FC<SettingsProps> = ({
               <p className="text-sm text-mainText/80 leading-relaxed">
                 Click the <strong>Download Icon</strong> <span className="inline-block align-middle"><Download className="w-3 h-3" /></span> in the top-right corner of the dashboard to save a full copy of your medical records.
                 <br/><br/>
-                The file is <strong>encrypted</strong> — it can only be opened with your PIN, so it is safe to store on a cloud drive or USB stick.
+                You choose a <strong>password</strong> for the file. Anyone with both the file and the password can read every record, so keep them apart.
+                <br/><br/>
+                <strong>Backups from before version 1.5</strong> are protected only by your 6-digit PIN, which a computer can guess quickly. Make a new backup, then delete the old ones, including copies in email or cloud storage.
                 <br/><br/>
                 <strong>Recommendation:</strong> Do this after every major update.
               </p>
@@ -135,7 +137,7 @@ export const Settings: React.FC<SettingsProps> = ({
               <p className="text-sm text-mainText/80 leading-relaxed">
                 If you clear your browser history or switch devices, you will see a <strong>"Restore from Backup"</strong> option on the initial PIN creation screen.
                 <br/><br/>
-                <strong>Important:</strong> a restored backup can only be opened with the PIN that was in use when the backup was taken. Choosing a different PIN will not work, because the file is encrypted with the original one.
+                Enter the backup's password, then choose a new PIN. A backup from before version 1.5 has no password. It opens with the PIN you had when you made it.
               </p>
             </div>
           </div>
@@ -182,7 +184,7 @@ export const Settings: React.FC<SettingsProps> = ({
           </div>
         </div>
 
-        <SecuritySettings onNewRecoveryCode={onNewRecoveryCode} onLock={onLock} onErase={onErase} />
+        <SecuritySettings onRekey={onRekey} onLock={onLock} onErase={onErase} />
 
         {/* Display Settings */}
         <div className="bg-surface rounded-2xl p-6 shadow-sm border border-borderColor">

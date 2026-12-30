@@ -1,6 +1,6 @@
 # Family Care Hub: Project State
 
-**Last updated:** December 30, 2026 (v1.4.1)
+**Last updated:** December 30, 2026 (v1.5.0)
 
 `docs/HANDOFF.md` is the August 2026 handoff. It is kept for its design history and is out of date.
 
@@ -24,7 +24,7 @@ Node 22.12 or later is required. `.github/workflows/ci.yml` runs lint, tests and
 ## Invariants
 
 1. **A failed decrypt must throw, never return a fallback.** Callers save what they read, so "no data" would overwrite intact records.
-2. **Backups must include `VAULT_KEYS`.** Without them the ciphertext can never be opened.
+2. **Backups must include `VAULT_KEYS`, and must leave the app only through `sealBackup`.** The contents alone are protected by just the PIN.
 3. **The v1 to v2 migration writes everything in one step**, with no `await` between writes.
 4. **A failed save must be visible.** It shows a red banner and pauses auto-lock.
 5. **Never call `localStorage.clear()` or delete caches without the prefix check.** Every project on the same github.io origin shares both.
@@ -37,6 +37,9 @@ Node 22.12 or later is required. `.github/workflows/ci.yml` runs lint, tests and
 12. **Change shared fields only through `sharedRecord.ts`** (`editPerson`, `editMedication`, `removeMedication`, `removeDocument`). They record the edit history that merging depends on. An edit made any other way can look like no edit at all.
 13. **A medication merges as one unit.** Merging its fields separately could produce a dose nobody entered.
 14. **Nothing from a shared file is saved until the user approves it.**
+15. **Combining allergies must keep both texts whole.** Splitting them on commas lost real allergies.
+16. **Write related localStorage keys with `commitAll`**, so running out of space cannot save half a record.
+17. **Change the PIN or recovery code only through `rekeyVault`**, then reload the records. Photo ids change, so records still in memory would point at deleted photos.
 
 ## Sharing one record
 
@@ -52,9 +55,19 @@ Files are named `.txt` because Chrome's share sheet on Android does not accept `
 
 Unencrypted share files from before v1.4 can still be opened, but always add new profiles. The app no longer creates them, so the old desktop app cannot open new files.
 
-**Not yet tested on real phones:** sending through the share sheet and picking the received file, on both iPhone and Android.
+The owner tested sharing, backup restore and photos on real phones with v1.4.1.
+
+## Security review, December 30, 2026
+
+An independent AI review of v1.4.1 found no critical or high problems. v1.5.0 fixes the four medium findings and the low ones in the code. Still open, on the GitHub account rather than in the code:
+
+- Require a pull request with a passing `check` before `main` can change. Every push to `main` deploys to the phones.
+- Use two-factor sign-in or a passkey.
+- Publish nothing untrusted under the same github.io address. Those pages can reach this app's storage.
+
+**Not yet tested on real phones:** the v1.5 backup and restore screens, and changing the PIN.
 
 ## Possible next steps
 
-- Support a longer PIN or passphrase.
-- Commission an independent security review.
+- Support a longer PIN or passphrase for unlocking. Backups and share files already have their own passwords.
+- Commission a professional security audit before offering the app beyond the family.

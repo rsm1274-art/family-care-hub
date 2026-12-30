@@ -155,46 +155,16 @@ describe('vault-backed key management', () => {
     expect(cryptoService.isUnlocked()).toBe(false);
   });
 
-  // The payoff of the DEK indirection.
-  it('changes the PIN without re-encrypting records', async () => {
-    await cryptoService.setupPin('123456');
-    const sealed = await cryptoService.encrypt('allergies: penicillin');
-
-    await cryptoService.changePin('999999');
-    cryptoService.lock();
-
-    expect(await cryptoService.unlock('999999')).toBe(true);
-    await expect(cryptoService.decrypt(sealed)).resolves.toBe('allergies: penicillin');
-  });
-
-  it('rejects the old PIN after a change', async () => {
-    await cryptoService.setupPin('123456');
-    await cryptoService.changePin('999999');
-    cryptoService.lock();
-    expect(await cryptoService.unlock('123456')).toBe(false);
-  });
-
-  it('leaves the recovery code working after a PIN change', async () => {
-    const code = await cryptoService.setupPin('123456');
-    await cryptoService.changePin('999999');
-    cryptoService.lock();
-    expect(await cryptoService.unlockWithRecovery(code)).toBe(true);
-  });
-
-  it('invalidates the old recovery code when regenerating', async () => {
+  it('remembers a recovery code that was never confirmed, and can replace it', async () => {
     const first = await cryptoService.setupPin('123456');
-    const second = await cryptoService.regenerateRecoveryCode();
-    expect(second).not.toBe(first);
+    expect(cryptoService.recoveryUnconfirmed()).toBe(true);
+    const second = await cryptoService.replaceRecoveryCode();
+    expect(cryptoService.recoveryUnconfirmed()).toBe(true);
+    cryptoService.confirmRecoveryCode();
+    expect(cryptoService.recoveryUnconfirmed()).toBe(false);
     cryptoService.lock();
     expect(await cryptoService.unlockWithRecovery(first)).toBe(false);
     expect(await cryptoService.unlockWithRecovery(second)).toBe(true);
-  });
-
-  it('refuses changePin and regenerate while locked', async () => {
-    await cryptoService.setupPin('123456');
-    cryptoService.lock();
-    await expect(cryptoService.changePin('999999')).rejects.toThrow(/locked/i);
-    await expect(cryptoService.regenerateRecoveryCode()).rejects.toThrow(/locked/i);
   });
 
   it('never writes the PIN or the recovery code to storage', async () => {

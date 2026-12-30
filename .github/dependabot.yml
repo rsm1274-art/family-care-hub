@@ -6,6 +6,9 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    # A hijacked package is usually caught within days. Security fixes skip this.
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
     groups:
       # One PR for the build toolchain, which is where the advisories were.
@@ -26,3 +29,6 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    # A hijacked package is usually caught within days. Security fixes skip this.
+    cooldown:
+      default-days: 7

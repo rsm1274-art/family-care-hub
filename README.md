@@ -69,9 +69,12 @@ implement is not listed.
 - The data key exists **only in memory while the app is unlocked**. It is never
   written to disk. Closing, reloading or locking the app discards it.
 - The app **locks itself after 5 minutes** without use, or at once from the lock
-  button on the dashboard.
-- Release builds ship a Content Security Policy that blocks the app from
-  connecting to any other server.
+  button on the dashboard. It stays open if your latest changes could not be
+  saved, because locking would lose them. A red banner tells you.
+- After 5 wrong PINs, the app makes you wait, up to 15 minutes at a time. This slows
+  guessing in the app. It does not protect data copied off the device.
+- Release builds ship a Content Security Policy that blocks background requests to
+  any other server. It would not stop malicious code from opening another page.
 - Your PIN is never stored, in any form. It is used to derive a key, and that
   key either unwraps the data key or it does not.
 
@@ -80,21 +83,28 @@ implement is not listed.
   the only way back into your data if you forget the PIN. There is no server and
   no account, so nobody can reset it for you.
 - While you still know your PIN, **Settings → Get a New Recovery Code** replaces a
-  lost code. Backups saved earlier still open with the old one.
+  lost code.
 - Using the recovery code retires it and issues a new one, because the old code
   has just been typed into a field.
-- **Changing your PIN** re-encrypts only the data key, not your records, so it
-  is instant no matter how many photos you have stored.
+- **Changing the PIN or the recovery code changes both the code and the data key.**
+  Everything on the device is encrypted again, so an old backup cannot unlock what
+  you save later. Old backups still open with their own password or PIN. Delete them.
 
 ### Integrity
 - AES-GCM is authenticated: records that have been altered outside the app fail
-  to decrypt. The app then refuses to open rather than showing you corrupted or
-  partial medical information, and it leaves the stored data untouched.
+  to decrypt. The app then refuses to open and leaves the stored data untouched.
+- If a whole list is missing, such as medications, the app says so and asks before
+  opening. If photos cannot be read, it opens and tells you how many.
 
 ### Backups
-- The export is **encrypted** — it is the same ciphertext, plus the wrapped keys
-  needed to open it. It is safe to keep on a cloud drive or USB stick.
-- A restored backup opens only with the PIN that was in use when it was taken.
+- A backup is encrypted with a **password you choose**, in the same way as a shared
+  record file. It holds everyone's records and photos.
+- The password alone restores it. You then choose a new PIN. **If you lose the
+  password, no one can open the backup.**
+- Keep the password apart from the file.
+- **Backups made before v1.5 are protected only by a 6-digit PIN.** A computer can
+  try every PIN in minutes to hours. Make a new backup, then delete the old ones,
+  including copies in email and cloud storage. The app can still restore them.
 
 ### Shared record files
 - The file is encrypted with **AES-256-GCM**, using a key derived from the password

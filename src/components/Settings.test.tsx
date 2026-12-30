@@ -12,7 +12,7 @@ const renderSettings = (lastBackup: string | null) =>
       onUpdateSettings={NOOP}
       onBack={NOOP}
       onOpenTerms={NOOP}
-      onNewRecoveryCode={NOOP}
+      onRekey={async () => {}}
       onLock={NOOP}
       onErase={NOOP}
       lastBackup={lastBackup}

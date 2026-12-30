@@ -62,6 +62,7 @@ const pick = (record: object, names: readonly string[]): Fields => {
 };
 
 const sameFields = (a: Fields | null, b: Fields | null): boolean => JSON.stringify(a) === JSON.stringify(b);
+const normal = (value: string): string => value.trim().replace(/\s+/g, ' ').toLowerCase();
 const isBlank = (fields: Fields): boolean => Object.values(fields).every((value) => value === '');
 
 /**
@@ -215,10 +216,16 @@ const fromEntries = (local: Bundle, entries: Map<string, Entry>): Bundle => {
 
 type Relation = 'same' | 'mine-newer' | 'theirs-newer' | 'conflict';
 
+const hasPhoto = ({ fields }: Entry): boolean => Boolean(fields?.labelPhotoData || fields?.frontPhotoData);
+
 const relate = (mine: Entry | undefined, theirs: Entry | undefined): Relation => {
   if (!theirs) return 'mine-newer';
   if (!mine) return theirs.fields ? 'theirs-newer' : 'same';
-  if (mine.version.at === theirs.version.at || sameFields(mine.fields, theirs.fields)) return 'same';
+  if (sameFields(mine.fields, theirs.fields)) return 'same';
+  if (mine.version.at === theirs.version.at) {
+    // One edit, two contents: a photo that could not load when it was shared.
+    return hasPhoto(theirs) && !hasPhoto(mine) ? 'theirs-newer' : 'same';
+  }
   const theySawMine = hasSeen(theirs.version, mine.version.at);
   const iSawTheirs = hasSeen(mine.version, theirs.version.at);
   if (theySawMine && !iSawTheirs) return 'theirs-newer';
@@ -240,28 +247,35 @@ export type Change = {
   conflict: boolean;
   /** Preselected answer. Null means the user has to choose. */
   suggested: Choice | null;
-  /** Both lists joined, for allergies and conditions only. */
+  /** Both texts joined, for allergies and conditions only. */
   combined?: string;
 };
 
-const splitList = (value: string): string[] => value.split(/[,;\n]+/).map((part) => part.trim()).filter(Boolean);
+const NOTHING = /^(none|none known|nothing|no known (drug |food |medical )?(allergies|allergy|conditions)|nka|nkda|n\/a)\.?$/i;
 
-/** Joins two free-text lists without repeats. "None" gives way to a real entry. */
-export const combineLists = (a: string, b: string): string => {
-  const seen = new Set<string>();
-  const parts = [...splitList(a), ...splitList(b)].filter((part) => {
-    const id = part.toLowerCase();
-    return seen.has(id) ? false : seen.add(id);
-  });
-  const real = parts.filter((part) => !/^(none|no known.*|nka|nkda|n\/a)\.?$/i.test(part));
-  return (real.length > 0 ? real : parts.slice(0, 1)).join(', ');
+/**
+ * Keeps both texts whole. Splitting them into items to remove repeats is not
+ * safe: in "Penicillin (rash, hives)" the comma does not separate allergies. The
+ * only text dropped is an exact "none", or one that the other begins with.
+ */
+export const combineTexts = (a: string, b: string): string => {
+  const [mine, theirs] = [a.trim(), b.trim()];
+  if (NOTHING.test(theirs)) return mine;
+  if (NOTHING.test(mine)) return theirs;
+  const startsWith = (long: string, short: string) => {
+    const [whole, start] = [normal(long), normal(short)];
+    return whole === start || (whole.startsWith(start) && /^\s*[,;]/.test(whole.slice(start.length)));
+  };
+  if (startsWith(mine, theirs)) return mine;
+  if (startsWith(theirs, mine)) return theirs;
+  return `${mine}; ${theirs}`;
 };
 
 const combinedText = (key: string, mine: Entry | undefined, theirs: Entry | undefined): string | undefined => {
   if (!COMBINABLE.has(key)) return undefined;
   const [a] = Object.values(mine?.fields ?? {});
   const [b] = Object.values(theirs?.fields ?? {});
-  return a && b ? combineLists(a, b) : undefined;
+  return a && b ? combineTexts(a, b) : undefined;
 };
 
 const describe = (key: string, entry: Entry | undefined): Shown => {
@@ -346,8 +360,6 @@ export const applyChanges = (local: Bundle, incoming: Bundle, choices: Record<st
 
 // --- Matching people -----------------------------------------------------------------
 
-const normal = (value: string): string => value.trim().replace(/\s+/g, ' ').toLowerCase();
-
 /** The local person with the same id, unless name and birth date both say otherwise. */
 export const findShared = (people: Person[], incoming: Person): Person | undefined =>
   people.find((p) => p.id === incoming.id && (normal(p.name) === normal(incoming.name) || p.dob === incoming.dob));
@@ -358,27 +370,32 @@ export const findLookalike = (people: Person[], incoming: Person): Person | unde
 
 /**
  * Gives a separately entered local record the incoming ids, so this and later
- * shares line up. Medications pair up by name, documents by identical photo.
+ * shares line up. Identical entries pair up first. After that, a medication pairs
+ * by name only if each side has just one: with a morning and an evening dose of
+ * the same drug, guessing could match the wrong two and lose one.
  */
 export const adoptIds = (local: Bundle, incoming: Bundle): Bundle => {
-  const pairUp = <T extends { id: string }>(mine: T[], theirs: T[], matches: (a: T, b: T) => boolean): T[] => {
-    const taken = new Set(mine.map((item) => item.id));
+  const pairUp = <T extends { id: string }>(mine: T[], theirs: T[], keyOf: (item: T) => string | null): T[] => {
+    const theirIds = new Set(theirs.map((item) => item.id));
+    const myIds = new Set(mine.map((item) => item.id));
+    const freeMine = mine.filter((item) => !theirIds.has(item.id));
+    const freeTheirs = theirs.filter((item) => !myIds.has(item.id));
     return mine.map((item) => {
-      if (theirs.some((other) => other.id === item.id)) return item;
-      const match = theirs.find((other) => !taken.has(other.id) && matches(item, other));
-      if (!match) return item;
-      taken.add(match.id);
-      return { ...item, id: match.id };
+      const key = keyOf(item);
+      if (key === null || !freeMine.includes(item)) return item;
+      const matches = freeTheirs.filter((other) => keyOf(other) === key);
+      const rivals = freeMine.filter((other) => keyOf(other) === key);
+      return matches.length === 1 && rivals.length === 1 ? { ...item, id: matches[0].id } : item;
     });
   };
   const personId = incoming.person.id;
+  const sameDose = pairUp(local.medications, incoming.medications,
+    (m) => JSON.stringify([m.name, m.dosage, m.frequency].map(normal)));
   return {
     person: { ...local.person, id: personId },
-    medications: pairUp(local.medications, incoming.medications, (a, b) => normal(a.name) === normal(b.name))
-      .map((m) => ({ ...m, personId })),
+    medications: pairUp(sameDose, incoming.medications, (m) => normal(m.name)).map((m) => ({ ...m, personId })),
     documents: pairUp(local.documents, incoming.documents,
-      (a, b) => a.type === b.type && !!a.frontPhotoData && a.frontPhotoData === b.frontPhotoData)
-      .map((d) => ({ ...d, personId })),
+      (d) => (d.frontPhotoData ? `${d.type}/${d.frontPhotoData}` : null)).map((d) => ({ ...d, personId })),
   };
 };
 

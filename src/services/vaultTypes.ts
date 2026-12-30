@@ -18,4 +18,6 @@ export type SlotName = 'pin' | 'recovery';
 export type VaultDescriptor = {
   v: 2;
   slots: Partial<Record<SlotName, VaultSlot>>;
+  /** The current recovery code was issued, but the user never confirmed saving it. */
+  recoveryUnconfirmed?: true;
 };

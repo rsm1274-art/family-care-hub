@@ -5,6 +5,8 @@ import { cryptoService } from './services/cryptoService';
 import { isEncrypted, saveSecure } from './services/secureStorage';
 import { editMedication } from './services/sharedRecord';
 import { openShare, sealShare } from './services/shareFile';
+import { getPhotos } from './services/photoStore';
+import { AUTO_LOCK_MS } from './useAutoLock';
 import { seedV1Vault } from './services/testSupport';
 import type { Person } from './types';
 
@@ -43,6 +45,7 @@ describe('App data-at-rest wiring', () => {
     cryptoService.lock();
     alertMock.mockClear();
     window.alert = alertMock;
+    window.confirm = () => true; // these seed one record list, so the app asks about the others
   });
 
   afterEach(() => {
@@ -121,11 +124,13 @@ describe('App recovery wiring', () => {
 
   it('shows the recovery code after first-time setup', async () => {
     render(<App />);
-    enterPin(PIN); // create
+    enterPin(PIN);
+    expect(screen.getByRole('alert').textContent).toMatch(/too easy/);
+    enterPin('835162'); // create
     await waitFor(() => expect(screen.getByText(/confirm|re-enter/i)).toBeTruthy(), {
       timeout: 10000,
     }).catch(() => {}); // heading wording is not the assertion
-    enterPin(PIN); // confirm
+    enterPin('835162'); // confirm
 
     await waitFor(() => expect(screen.getByText(/save your recovery code/i)).toBeTruthy(), {
       timeout: 15000,
@@ -160,6 +165,66 @@ describe('App recovery wiring', () => {
     expect(localStorage.getItem(STORAGE_KEY_PEOPLE)).toBe(before);
   }, 30000);
 
+  it('slows down after five wrong PINs, even across a restart', async () => {
+    await cryptoService.setupPin(PIN);
+    cryptoService.lock();
+    render(<App />);
+    for (let i = 0; i < 5; i++) {
+      enterPin('835162');
+      await waitFor(() => expect(screen.getByRole('status').getAttribute('aria-label')).toMatch(/^6/));
+      await waitFor(() => expect(screen.getByRole('status').getAttribute('aria-label')).toMatch(/^0/), { timeout: 5000 });
+    }
+    expect(screen.getByRole('alert').textContent).toMatch(/too many wrong PINs/i);
+    cleanup();
+    render(<App />);
+    enterPin(PIN);
+    expect(screen.getByRole('status').getAttribute('aria-label')).toMatch(/^0/);
+  }, 30000);
+
+  it('issues another code if the app closed before the first was confirmed', async () => {
+    const lost = await cryptoService.setupPin(PIN);
+    for (const key of ['fch_secure_people', 'fch_secure_meds', 'fch_secure_documents']) await saveSecure(key, []);
+    cryptoService.lock();
+    render(<App />);
+    enterPin(PIN);
+    await screen.findByText(/save your recovery code/i, {}, { timeout: 5000 });
+    expect(screen.queryByText(lost)).toBeNull();
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(cryptoService.recoveryUnconfirmed()).toBe(false);
+  }, 30000);
+
+  it('locks the recovery screens after the idle period', async () => {
+    const code = await cryptoService.setupPin(PIN);
+    cryptoService.lock();
+    render(<App />);
+    fireEvent.click(screen.getByText(/forgot your pin/i));
+    fireEvent.change(screen.getByLabelText(/recovery code/i), { target: { value: code } });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByText('Choose a new PIN', {}, { timeout: 5000 });
+    const later = Date.now() + AUTO_LOCK_MS + 1;
+    vi.spyOn(Date, 'now').mockReturnValue(later);
+    window.dispatchEvent(new Event('pointerdown'));
+    await screen.findByText(/enter your 6-digit pin/i);
+    expect(cryptoService.isUnlocked()).toBe(false);
+    vi.restoreAllMocks();
+  }, 30000);
+
+  it('does not present a lost medication list as an empty one', async () => {
+    await cryptoService.setupPin(PIN);
+    await saveSecure(STORAGE_KEY_PEOPLE, [ADA]);
+    await saveSecure('fch_secure_documents', []);
+    cryptoService.lock();
+    const confirm = vi.fn<(message: string) => boolean>(() => false);
+    window.confirm = confirm as unknown as typeof window.confirm;
+    render(<App />);
+    enterPin(PIN);
+    await waitFor(() => expect(confirm).toHaveBeenCalled(), { timeout: 5000 });
+    expect(confirm.mock.calls[0][0]).toMatch(/missing: medications\./);
+    expect(screen.queryByText(/Ada Lovelace/)).toBeNull();
+    expect(localStorage.getItem('fch_secure_meds')).toBeNull();
+  }, 30000);
+
   it('offers a forgot-PIN route to recovery', async () => {
     await cryptoService.setupPin(PIN);
     cryptoService.lock();
@@ -179,6 +244,7 @@ describe('App record management', () => {
     window.alert = alertMock;
     window.confirm = () => true;
     await cryptoService.setupPin(PIN);
+    cryptoService.confirmRecoveryCode();
     await saveSecure(STORAGE_KEY_PEOPLE, [ADA]);
     await saveSecure('fch_secure_meds', [MED]);
     await saveSecure('fch_secure_documents', []);
@@ -304,6 +370,39 @@ describe('App record management', () => {
     });
     expect(await stored(STORAGE_KEY_PEOPLE)).toHaveLength(1);
   }, 20000);
+
+  it('changes the PIN and still has the photos afterwards', async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Change PIN' }));
+    fireEvent.change(screen.getByLabelText('Current PIN'), { target: { value: PIN } });
+    fireEvent.change(screen.getByLabelText('New PIN'), { target: { value: '835162' } });
+    fireEvent.change(screen.getByLabelText('Confirm New PIN'), { target: { value: '835162' } });
+    fireEvent.submit(screen.getByLabelText('Current PIN').closest('form')!);
+    await screen.findByText(/save your recovery code/i, {}, { timeout: 8000 });
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+
+    // An edit now must not write back the photo ids from before.
+    fireEvent.click(await screen.findByText(/Ada Lovelace/));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Medication' }));
+    fireEvent.change(screen.getByLabelText('Dosage'), { target: { value: '20mg' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Update Medication' }));
+    await waitFor(async () => expect((await stored('fch_secure_meds'))[0].dosage).toBe('20mg'));
+    const [saved] = await stored('fch_secure_meds');
+    const photos = await getPhotos([saved.labelPhotoId]);
+    expect(await cryptoService.decrypt(photos[saved.labelPhotoId])).toBe(MED.labelPhotoData);
+  }, 20000);
+
+  it('asks before adding people from an old unprotected share file', async () => {
+    const confirm = vi.fn<(message: string) => boolean>(() => false);
+    window.confirm = confirm as unknown as typeof window.confirm;
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    const old = JSON.stringify({ format: 'family-care-hub-export', version: 1, people: [{ name: 'Fake Dad', medications: [] }] });
+    fireEvent.change(screen.getByLabelText('Shared record file'), { target: { files: [new File([old], 'x.json')] } });
+    await waitFor(() => expect(confirm).toHaveBeenCalled());
+    expect(confirm.mock.calls[0][0]).toContain('Fake Dad');
+    expect(await stored(STORAGE_KEY_PEOPLE)).toHaveLength(1);
+  });
 
   it('remembers display settings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }));

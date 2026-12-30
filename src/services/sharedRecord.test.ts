@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { Document, Medication, Person } from '../types';
 import {
-  adoptIds, applyChanges, avoidIdClashes, bundleFor, combineLists, editMedication, editPerson, findChanges,
+  adoptIds, applyChanges, avoidIdClashes, bundleFor, combineTexts, editMedication, editPerson, findChanges,
   findLookalike, findShared, placeBundle, removeDocument, removeMedication,
   type Bundle, type Choice, type Records,
 } from './sharedRecord';
@@ -131,10 +131,10 @@ describe('when both people changed the same thing', () => {
     const base = start();
     const brother = edit(receive(EMPTY, sent(base)), { allergies: 'penicillin, latex' });
     const me = edit(base, { allergies: 'penicillin, sulfa' });
-    expect(changesFor(me, sent(brother))[0]).toMatchObject({ conflict: true, combined: 'penicillin, sulfa, latex' });
+    expect(changesFor(me, sent(brother))[0]).toMatchObject({ conflict: true, combined: 'penicillin, sulfa; penicillin, latex' });
     const merged = receive(me, sent(brother), { 'person/allergies': 'both' });
-    expect(dad(merged).allergies).toBe('penicillin, sulfa, latex');
-    expect(dad(receive(brother, sent(merged))).allergies).toBe('penicillin, sulfa, latex');
+    expect(dad(merged).allergies).toBe('penicillin, sulfa; penicillin, latex');
+    expect(dad(receive(brother, sent(merged))).allergies).toBe('penicillin, sulfa; penicillin, latex');
   });
 
   it('does not ask when both entered the same value', () => {
@@ -214,6 +214,37 @@ describe('photos that could not be loaded', () => {
   });
 });
 
+describe('a photo missing from an earlier share', () => {
+  it('arrives when the record is sent again', () => {
+    let me = editMed(start(), 'm1', { labelPhotoData: 'BBBB' });
+    const incomplete = sent(me);
+    incomplete.medications[0].labelPhotoData = undefined;
+    const brother = receive(EMPTY, incomplete);
+    expect(changesFor(brother, sent(me))).toMatchObject([{ key: 'medication/m1', conflict: false, suggested: 'theirs' }]);
+    expect(meds(receive(brother, sent(me)))[0].labelPhotoData).toBe('BBBB');
+    // The copy without the photo must not remove it here.
+    expect(changesFor(me, sent(brother))).toEqual([]);
+    me = receive(me, sent(brother));
+    expect(meds(me)[0].labelPhotoData).toBe('BBBB');
+  });
+});
+
+describe('two doses of the same drug', () => {
+  const morning = { dosage: '10mg', frequency: 'Morning' };
+  const evening = { dosage: '5mg', frequency: 'Evening' };
+  const incoming: Bundle = { person: DAD, documents: [], medications: [med('a', 'Prednisone', morning), med('b', 'Prednisone', evening)] };
+
+  it('pair up by dose, whatever the order', () => {
+    const local: Bundle = { ...incoming, medications: [med('x', 'prednisone', evening), med('y', 'prednisone', morning)] };
+    expect(adoptIds(local, incoming).medications.map((m) => m.id)).toEqual(['b', 'a']);
+  });
+
+  it('are left apart when the match is unclear', () => {
+    const local: Bundle = { ...incoming, medications: [med('x', 'prednisone', { dosage: '7mg' })] };
+    expect(adoptIds(local, incoming).medications[0].id).toBe('x');
+  });
+});
+
 describe('matching people', () => {
   const separately = (): Records => ({
     people: [{ ...DAD, id: 'local', name: ' dad  smith', allergies: '' }],
@@ -255,10 +286,20 @@ describe('matching people', () => {
   });
 });
 
-describe('combineLists', () => {
-  it('joins without repeats and drops "none" beside a real entry', () => {
-    expect(combineLists('Penicillin; latex', 'penicillin, sulfa')).toBe('Penicillin, latex, sulfa');
-    expect(combineLists('None', 'latex')).toBe('latex');
-    expect(combineLists('NKDA', 'none')).toBe('NKDA');
+describe('combineTexts', () => {
+  // Each of these lost an allergy or a reaction before v1.5.
+  it.each([
+    ['No known allergies except penicillin', 'Latex', 'No known allergies except penicillin; Latex'],
+    ['Penicillin (rash, hives)', 'Sulfa (rash, hives)', 'Penicillin (rash, hives); Sulfa (rash, hives)'],
+  ])('keeps all of %j and %j', (a, b, expected) => {
+    expect(combineTexts(a, b)).toBe(expected);
+  });
+
+  it('drops only an exact "none", or a text the other begins with', () => {
+    expect(combineTexts('None', 'latex')).toBe('latex');
+    expect(combineTexts('latex', 'No known drug allergies.')).toBe('latex');
+    expect(combineTexts('NKDA', 'none')).toBe('NKDA');
+    expect(combineTexts('Penicillin', 'penicillin, latex')).toBe('penicillin, latex');
+    expect(combineTexts('Penicillin', 'penicillin derivatives')).toBe('Penicillin; penicillin derivatives');
   });
 });

@@ -1,19 +1,22 @@
 import React, { useState } from 'react';
 import { ArrowLeft, KeyRound, Loader2 } from 'lucide-react';
 import { cryptoService } from '../services/cryptoService';
+import { pinProblem } from '../services/pinRules';
 import { isValidRecoveryCode } from '../services/recoveryCode';
 import { useBackLayer } from '../useBackLayer';
 
 interface RecoverAccessProps {
-  /** Receives the freshly issued recovery code so App can display it. */
-  onRecovered: (newRecoveryCode: string) => void;
+  /** Starts at the new PIN, for a vault that a backup password has just opened. */
+  restored?: boolean;
+  /** Re-encrypts everything under the new PIN and shows the new recovery code. */
+  onNewPin: (pin: string) => Promise<void>;
   onCancel: () => void;
   /** For someone who has lost both the PIN and the code. */
   onErase: () => void;
 }
 
-export const RecoverAccess: React.FC<RecoverAccessProps> = ({ onRecovered, onCancel, onErase }) => {
-  const [stage, setStage] = useState<'code' | 'pin'>('code');
+export const RecoverAccess: React.FC<RecoverAccessProps> = ({ restored = false, onNewPin, onCancel, onErase }) => {
+  const [stage, setStage] = useState<'code' | 'pin'>(restored ? 'pin' : 'code');
   const [code, setCode] = useState('');
   const [newPin, setNewPin] = useState('');
   const [error, setError] = useState('');
@@ -50,17 +53,17 @@ export const RecoverAccess: React.FC<RecoverAccessProps> = ({ onRecovered, onCan
 
   const handlePinSubmit = async () => {
     setError('');
-    if (!/^\d{6}$/.test(newPin)) {
-      setError('Enter exactly 6 digits.');
+    const problem = pinProblem(newPin);
+    if (problem) {
+      setError(problem);
       return;
     }
 
     setBusy(true);
     try {
-      await cryptoService.changePin(newPin);
-      // The old code was just typed into a field and may sit in clipboard or
-      // form history, so recovery retires it rather than leaving it valid.
-      onRecovered(await cryptoService.regenerateRecoveryCode());
+      // Also retires the old code: it was just typed into a field and may sit
+      // in clipboard or form history.
+      await onNewPin(newPin);
     } catch (e) {
       console.error('Recovery failed', e);
       setError('Something went wrong. Your data has not been changed.');
@@ -116,13 +119,15 @@ export const RecoverAccess: React.FC<RecoverAccessProps> = ({ onRecovered, onCan
               <button onClick={onErase} className="text-danger underline">
                 erase this device and start over
               </button>
-              , then restore a backup if you know its PIN.
+              , then restore a backup if you have one.
             </p>
           </>
         ) : (
           <>
             <p className="mb-4 text-sm text-mutedText">
-              Your data is unlocked. Choose a new 6-digit PIN.
+              {restored
+                ? 'Your backup is restored. Choose a 6-digit PIN for this device.'
+                : 'Your data is unlocked. Choose a new 6-digit PIN.'}
             </p>
             <label htmlFor="new-pin" className="mb-1 block text-sm">
               New PIN

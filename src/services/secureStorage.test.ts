@@ -1,6 +1,6 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { cryptoService, VAULT_KEYS } from './cryptoService';
-import { loadSecure, saveSecure, isEncrypted } from './secureStorage';
+import { commitAll, loadSecure, saveSecure, isEncrypted } from './secureStorage';
 
 const KEY = 'fch_secure_people';
 const PEOPLE = [
@@ -114,6 +114,22 @@ describe('secureStorage', () => {
       cryptoService.lock();
       await expect(saveSecure(KEY, PEOPLE)).rejects.toThrow(/locked/i);
     });
+  });
+
+  it('commitAll puts everything back when a later write fails', () => {
+    const real = localStorage;
+    real.setItem('a', 'old');
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => real.getItem(key),
+      removeItem: (key: string) => real.removeItem(key),
+      setItem: (key: string, value: string) => {
+        if (key === 'b') throw new DOMException('full', 'QuotaExceededError');
+        real.setItem(key, value);
+      },
+    });
+    expect(() => commitAll({ a: 'new', b: 'new' })).toThrow();
+    vi.unstubAllGlobals();
+    expect([real.getItem('a'), real.getItem('b')]).toEqual(['old', null]);
   });
 
   describe('storage persistence', () => {

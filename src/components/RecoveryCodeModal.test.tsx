@@ -27,6 +27,12 @@ describe('RecoveryCodeModal', () => {
     expect(onConfirmed).toHaveBeenCalledTimes(1);
   });
 
+  // A download would sit in plain text beside the data it opens.
+  it('does not offer to save the code on this device', () => {
+    render(<RecoveryCodeModal code={CODE} onConfirmed={() => {}} />);
+    expect(screen.queryByRole('button', { name: /download/i })).toBeNull();
+  });
+
   it('copies the code to the clipboard', () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
