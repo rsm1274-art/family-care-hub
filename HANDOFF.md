@@ -1,6 +1,6 @@
 # Family Care Hub: Project State
 
-**Last updated:** December 30, 2026 (v1.4.0)
+**Last updated:** December 30, 2026 (v1.4.1)
 
 `docs/HANDOFF.md` is the August 2026 handoff. It is kept for its design history and is out of date.
 
