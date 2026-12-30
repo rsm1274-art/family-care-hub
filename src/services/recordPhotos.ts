@@ -131,9 +131,9 @@ export const attachPhotos = async (records: PhotoRecords) => {
     hasInline,
     unavailable: photoIds.filter((id) => !photos.has(id)).length,
     /**
-     * Makes these the current photos. Separate, and synchronous, so a sync can
-     * switch records and photos in one step or abandon both. Photos that only
-     * the previous records used are deleted.
+     * Makes these the current photos. Separate, and synchronous, so the caller
+     * switches records and photos in one step. Photos that only the previous
+     * records used are deleted.
      */
     adopt: () => {
       for (const [id, photo] of photos) known.set(photo, { id, stored: Promise.resolve(true) });

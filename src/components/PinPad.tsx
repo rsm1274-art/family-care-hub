@@ -14,13 +14,9 @@ interface PinPadProps {
    */
   onUnlock: (pin: string, wasSetup: boolean) => Promise<boolean>;
   onForgotPin: () => void;
-  /** Opens the "join an existing caregiver's vault" flow instead of creating a new one. */
-  onJoinVault: () => void;
-  /** Whether this deployment has cloud sync configured at all. */
-  cloudSyncAvailable: boolean;
 }
 
-export const PinPad: React.FC<PinPadProps> = ({ onUnlock, onForgotPin, onJoinVault, cloudSyncAvailable }) => {
+export const PinPad: React.FC<PinPadProps> = ({ onUnlock, onForgotPin }) => {
   const [pin, setPin] = useState<string>('');
   const [isSetupMode, setIsSetupMode] = useState<boolean>(!cryptoService.isSetup());
   const [confirmPin, setConfirmPin] = useState<string | null>(null);
@@ -107,7 +103,7 @@ export const PinPad: React.FC<PinPadProps> = ({ onUnlock, onForgotPin, onJoinVau
     }, 100);
   };
 
-  // Physical keyboards. Skipped while typing in a field, such as the join form.
+  // Physical keyboards. Skipped while typing in a field.
   const handleKey = useEffectEvent((e: KeyboardEvent) => {
     if (e.target instanceof HTMLInputElement || e.ctrlKey || e.metaKey || e.altKey) return;
     if (/^\d$/.test(e.key)) handleNumberClick(Number(e.key));
@@ -164,15 +160,6 @@ export const PinPad: React.FC<PinPadProps> = ({ onUnlock, onForgotPin, onJoinVau
                   Restore from Backup
                 </button>
              </div>
-
-             {!confirmPin && cloudSyncAvailable && (
-               <button
-                 onClick={onJoinVault}
-                 className="text-sm text-mutedText underline hover:text-mainText"
-               >
-                 Join another caregiver
-               </button>
-             )}
            </div>
         ) : (
           <p className="text-mutedText text-sm text-center max-w-xs">

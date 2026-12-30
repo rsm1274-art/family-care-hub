@@ -3,6 +3,8 @@ import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/re
 import App from './App';
 import { cryptoService } from './services/cryptoService';
 import { isEncrypted, saveSecure } from './services/secureStorage';
+import { editMedication } from './services/sharedRecord';
+import { openShare, sealShare } from './services/shareFile';
 import { seedV1Vault } from './services/testSupport';
 import type { Person } from './types';
 
@@ -261,11 +263,47 @@ describe('App record management', () => {
       expect(localStorage.getItem(STORAGE_KEY_PEOPLE)).toBe(before));
   });
 
-  it('opens the share picker from Settings', () => {
+  it('shares one encrypted record, and merges it when it comes back changed', async () => {
+    let sentText = '';
+    vi.stubGlobal('navigator', Object.assign(Object.create(navigator), {
+      canShare: () => true,
+      share: async ({ files }: { files: File[] }) => { sentText = await files[0].text(); },
+    }));
+    const PASSWORD = 'copper lantern tuesday';
+    fireEvent.click(screen.getByText(/Ada Lovelace/));
+    fireEvent.click(screen.getByRole('button', { name: 'Share Record' }));
+    fireEvent.change(screen.getByLabelText('Password for this file'), { target: { value: 'short' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create Encrypted File' }));
+    expect(screen.getByRole('alert').textContent).toMatch(/at least 12/i);
+    fireEvent.change(screen.getByLabelText('Password for this file'), { target: { value: PASSWORD } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create Encrypted File' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Send File' }, { timeout: 5000 }));
+    await waitFor(() => expect(sentText).not.toBe(''));
+    expect(sentText).not.toContain('penicillin');
+    fireEvent.click(await screen.findByRole('button', { name: 'Done' }));
+
+    // The other person changes the dose and sends it back.
+    const { bundle } = await openShare(JSON.parse(sentText), PASSWORD);
+    const reply = await sealShare(
+      { ...bundle, medications: bundle.medications.map((m) => editMedication(m, { dosage: '20mg' })) }, PASSWORD,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
-    fireEvent.click(screen.getByText('Choose People to Share'));
-    expect(screen.getByRole('dialog', { name: 'Share Records' })).toBeTruthy();
-  });
+    fireEvent.change(screen.getByLabelText('Shared record file'), { target: { files: [new File([reply], 'x.txt')] } });
+    fireEvent.change(await screen.findByLabelText('File password'), { target: { value: PASSWORD } });
+    fireEvent.click(screen.getByRole('button', { name: 'Open File' }));
+    await screen.findByText('Review Changes', {}, { timeout: 5000 });
+    expect(screen.getByText('Lisinopril, 20mg, Daily')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(async () => {
+      const saved = await stored('fch_secure_meds');
+      expect(saved).toHaveLength(1);
+      expect(saved[0]).toMatchObject({ id: 'm1', dosage: '20mg' });
+      expect(saved[0].labelPhotoId).toBeTruthy();
+    });
+    expect(await stored(STORAGE_KEY_PEOPLE)).toHaveLength(1);
+  }, 20000);
 
   it('remembers display settings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }));

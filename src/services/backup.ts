@@ -58,7 +58,7 @@ export const parseBackup = (fileText: string) => {
     throw new BackupError('That file is not a Family Care Hub backup.');
   }
   if ('format' in json) {
-    throw new BackupError('That is a share file, not a backup. Set up a PIN, then import it from Settings.');
+    throw new BackupError('That is a share file, not a backup. Set up a PIN, then open it from Settings.');
   }
 
   // Older backups wrote null for keys that did not exist. Skip those.

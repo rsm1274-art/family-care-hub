@@ -7,9 +7,8 @@
 A local-first app for caregivers to keep critical medical information for the
 people they look after, available fast in an emergency.
 
-**Everything stays on your device by default.** There is no server and no
-account required. If you turn on cloud sync (below), your own cloud storage
-account -- never one we operate -- is what carries data between your devices.
+**Everything stays on your device.** There is no server and no account. Records
+leave the device only in a file you choose to send or save.
 
 ---
 
@@ -30,43 +29,27 @@ opt in per run with `npm run dev -- --host`.
 
 ---
 
-## Sync between caregivers (optional)
+## Share one person's record
 
-> **Status: built, not yet tested against real Google accounts.** The released
-> app is built without it. See `HANDOFF.md` for the test to run first.
+You can send one person's record to someone else who uses the app. For example,
+you can share your father's record with your brother.
 
-Caregivers can keep the same records on several devices through a folder in one
-caregiver's Google Drive. This project runs no server.
+1. Open the person and tap the **Share** icon, or use **Settings → Share a Record**.
+2. Choose a password for the file, then send the file by text, email or AirDrop.
+3. Give the password **separately**, such as by phone call.
+4. The receiver opens **Settings → Open a Shared Record**, picks the file and enters
+   the password.
 
-**How edits merge**
-- Edits to different people, medications or fields are all kept.
-- If two caregivers change the same field, the later edit is kept and the app
-  shows both values to check. Allergies and conditions are combined instead.
-- If one caregiver deletes a person while another is making changes to them, the
-  person is kept.
+**Later changes:** share the record again, in either direction. The app recognizes
+the person and shows each difference before it saves anything.
+- If only the sender changed something, the update is preselected.
+- If both changed the same thing, the receiver must choose. Allergies and
+  conditions can also be combined.
+- A medication is compared as a whole, so one person's dosage is never paired
+  with the other's frequency.
+- Removed medications and documents are shown as removals.
 
-**Turning it on for a deployment**
-1. In a Google Cloud project, enable the **Google Drive API** and the **Google
-   Picker API**.
-2. Create an OAuth 2.0 **Web application** client ID. Add your site's origin (and
-   `http://localhost:3000`) under "Authorized JavaScript origins". The only scope
-   is `drive.file`.
-3. Create an **API key** in the same project. Restrict it to the Picker API and
-   to your site plus `https://docs.google.com/*`.
-4. Set `VITE_GOOGLE_CLIENT_ID` and `VITE_GOOGLE_API_KEY` when building. For GitHub
-   Pages, add them as repository **variables** (Settings → Secrets and variables →
-   Actions → Variables).
-
-**Adding a caregiver**
-1. In Settings, connect Google Drive and wait for the first sync.
-2. In Google Drive, share the "Family Care Hub Data" folder with them as an Editor.
-3. In Settings, tap **Invite a Caregiver** and give them the code directly.
-4. On their device, on the first screen, they tap **Join another caregiver**,
-   select both files, and enter the code.
-
-Google limits the app to files each person created or selected, which is why the
-new caregiver has to select them. Google also asks for a reconnect after a reload
-and about once an hour.
+Sharing is not automatic. Each person's copy changes only when they open a file.
 
 ---
 
@@ -113,14 +96,14 @@ implement is not listed.
   needed to open it. It is safe to keep on a cloud drive or USB stick.
 - A restored backup opens only with the PIN that was in use when it was taken.
 
-### Sync
-- Records and photos are encrypted with the same data key before upload. Google
-  can see the files, their size and who has access, but not their contents.
-- An invite wraps the data key with a one-time 160-bit code. The code is never
-  uploaded, and the first device to join removes the invite.
-- Every invited caregiver holds the data key. Unsharing the folder stops further
-  updates but does not remove records from their device.
-- Sync is not a backup. A deletion spreads to every device.
+### Shared record files
+- The file is encrypted with **AES-256-GCM**, using a key derived from the password
+  you choose (PBKDF2-SHA256, 600,000 iterations). It has no link to your PIN.
+- The file contains one person's record. It cannot open anything else on your device.
+- **The password is the only protection.** Anyone who gets the file can try to
+  guess it for as long as they like. The app requires 12 characters and refuses
+  some obvious choices, but it cannot detect every weak password.
+- You cannot take back a record after someone opens it.
 
 ### Emergency QR code
 - The emergency QR encodes the selected person's name, date of birth, blood type,

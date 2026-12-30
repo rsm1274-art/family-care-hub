@@ -4,7 +4,7 @@ import type { Person } from '../types';
 import { Field, inputClass, TextField } from './Field';
 import { Modal } from './Modal';
 
-export type PersonInput = Omit<Person, 'id'>;
+export type PersonInput = Omit<Person, 'id' | 'versions' | 'removed'>;
 
 const EMPTY: PersonInput = {
   name: '',
