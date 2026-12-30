@@ -1,7 +1,7 @@
 // Local-only vault. A random 256-bit DEK encrypts every record; the DEK is
 // stored twice over, wrapped once by a key derived from the PIN and once by a
-// key derived from the 160-bit recovery code. Changing the PIN re-wraps the
-// DEK rather than re-encrypting records, so it is instant.
+// key derived from the 160-bit recovery code. Changing either one replaces the
+// DEK as well: see rekey.ts.
 //
 // The DEK lives in memory for the session only and is never persisted. There
 // is no recovery path beyond the recovery code by design: nothing leaves this
@@ -38,19 +38,25 @@ export const sealWith = async (dek: CryptoKey, plaintext: string): Promise<strin
   return JSON.stringify({ v: 2, iv: toBase64(iv), data: toBase64(new Uint8Array(sealed)) });
 };
 
+/** Wraps a DEK for a PIN and for a new recovery code. Writes nothing. */
+export const createVault = async (dek: CryptoKey, pin: string) => {
+  const recoveryCode = generateRecoveryCode();
+  const descriptor: VaultDescriptor = {
+    v: 2,
+    slots: {
+      pin: await wrapDek(dek, pin),
+      recovery: await wrapDek(dek, normalizeRecoveryCode(recoveryCode)),
+    },
+    recoveryUnconfirmed: true,
+  };
+  return { descriptor, recoveryCode };
+};
+
 export const cryptoService = {
   /** Creates the vault and returns the recovery code. Shown once, never stored. */
   setupPin: async (pin: string): Promise<string> => {
     const dek = await generateDek();
-    const recoveryCode = generateRecoveryCode();
-
-    const descriptor: VaultDescriptor = {
-      v: 2,
-      slots: {
-        pin: await wrapDek(dek, pin),
-        recovery: await wrapDek(dek, normalizeRecoveryCode(recoveryCode)),
-      },
-    };
+    const { descriptor, recoveryCode } = await createVault(dek, pin);
     writeVault(descriptor);
 
     // Setup leaves the vault open so the first session can write immediately.
@@ -92,24 +98,30 @@ export const cryptoService = {
     }
   },
 
-  // Re-wraps the DEK only. Records are never touched, so this stays instant
-  // even with megabytes of medication photos stored.
-  changePin: async (newPin: string): Promise<void> => {
-    const dek = requireUnlocked('change the PIN');
-    const descriptor = readVault();
-    if (!descriptor) throw new Error('No vault to update.');
-    writeVault({ ...descriptor, slots: { ...descriptor.slots, pin: await wrapDek(dek, newPin) } });
+  /** The open vault's key, for re-encrypting and for backups. Never store it bare. */
+  sessionKey: (): CryptoKey => requireUnlocked('use the key'),
+
+  /** Opens the session with a key already proven to fit the stored records. */
+  openWithKey: (dek: CryptoKey): void => {
+    sessionDek = dek;
   },
 
-  regenerateRecoveryCode: async (): Promise<string> => {
-    const dek = requireUnlocked('regenerate the recovery code');
+  /** True if the app closed before the user confirmed saving the code. */
+  recoveryUnconfirmed: (): boolean => readVault()?.recoveryUnconfirmed === true,
+
+  confirmRecoveryCode: (): void => {
+    const descriptor = readVault();
+    if (descriptor?.recoveryUnconfirmed) writeVault({ v: 2, slots: descriptor.slots });
+  },
+
+  /** Replaces a code nobody saved. The key stays, since nothing has leaked. */
+  replaceRecoveryCode: async (): Promise<string> => {
+    const dek = requireUnlocked('replace the recovery code');
+    const code = generateRecoveryCode();
+    const slot = await wrapDek(dek, normalizeRecoveryCode(code));
     const descriptor = readVault();
     if (!descriptor) throw new Error('No vault to update.');
-    const code = generateRecoveryCode();
-    writeVault({
-      ...descriptor,
-      slots: { ...descriptor.slots, recovery: await wrapDek(dek, normalizeRecoveryCode(code)) },
-    });
+    writeVault({ v: 2, slots: { ...descriptor.slots, recovery: slot }, recoveryUnconfirmed: true });
     return code;
   },
 

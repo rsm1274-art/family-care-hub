@@ -1,9 +1,12 @@
 import React, { useState, useEffect, useEffectEvent, useRef } from 'react';
 import { cryptoService } from '../services/cryptoService';
 import { needsMigration } from '../services/migrateVault';
-import { BackupError, restoreBackup } from '../services/backup';
+import { BackupError, isSealedBackup, restoreBackup } from '../services/backup';
+import type { SealedFile } from '../services/passwordFile';
+import { clearPinAttempts, countPinAttempt, describeWait, pinProblem, pinWait } from '../services/pinRules';
 import { Delete, KeyRound, Upload } from 'lucide-react';
 import { Logo } from './Logo';
+import { RestoreBackup } from './RestoreBackup';
 
 interface PinPadProps {
   /**
@@ -14,14 +17,25 @@ interface PinPadProps {
    */
   onUnlock: (pin: string, wasSetup: boolean) => Promise<boolean>;
   onForgotPin: () => void;
+  /** A password-protected backup is in place and open. It needs a new PIN. */
+  onRestored: () => void;
 }
 
-export const PinPad: React.FC<PinPadProps> = ({ onUnlock, onForgotPin }) => {
+export const PinPad: React.FC<PinPadProps> = ({ onUnlock, onForgotPin, onRestored }) => {
   const [pin, setPin] = useState<string>('');
   const [isSetupMode, setIsSetupMode] = useState<boolean>(!cryptoService.isSetup());
   const [confirmPin, setConfirmPin] = useState<string | null>(null);
   const [error, setError] = useState<string>('');
   const [loading, setLoading] = useState(false);
+  const [backupFile, setBackupFile] = useState<SealedFile | null>(null);
+  // Time left before another PIN may be tried.
+  const [wait, setWait] = useState(pinWait);
+  const waiting = wait > 0;
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setInterval(() => setWait(pinWait()), 1000);
+    return () => clearInterval(timer);
+  }, [waiting]);
   
   // Ref for the hidden file input
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -31,13 +45,26 @@ export const PinPad: React.FC<PinPadProps> = ({ onUnlock, onForgotPin }) => {
     const file = event.target.files?.[0];
     event.target.value = ''; // lets the same file be chosen again after an error
     if (!file) return;
+    setError('');
 
+    const text = await file.text();
+    try {
+      const json: unknown = JSON.parse(text);
+      if (isSealedBackup(json)) {
+        setBackupFile(json);
+        return;
+      }
+    } catch {
+      // restoreBackup explains what is wrong with it.
+    }
+
+    // Backups made before v1.5 open with the PIN from back then.
     if (!window.confirm("Restoring a backup will overwrite any current data. Are you sure?")) {
       return;
     }
 
     try {
-      await restoreBackup(await file.text());
+      await restoreBackup(text);
     } catch (e) {
       setError(e instanceof BackupError ? e.message : 'Failed to restore that backup.');
       return;
@@ -47,7 +74,7 @@ export const PinPad: React.FC<PinPadProps> = ({ onUnlock, onForgotPin }) => {
   };
 
   const handleNumberClick = (num: number) => {
-    if (pin.length >= 6 || loading) return;
+    if (pin.length >= 6 || loading || pinWait() > 0) return;
     const next = `${pin}${num}`;
     setPin(next);
     setError('');
@@ -62,6 +89,15 @@ export const PinPad: React.FC<PinPadProps> = ({ onUnlock, onForgotPin }) => {
   // Takes the PIN as an argument: the state update for the last digit has not
   // been applied yet when this runs.
   const handleSubmit = (pin: string) => {
+    if (isSetupMode && !confirmPin) {
+      const problem = pinProblem(pin);
+      if (problem) {
+        setError(problem);
+        setPin('');
+        return;
+      }
+    }
+    if (!isSetupMode) countPinAttempt();
     setLoading(true);
     setTimeout(async () => {
       try {
@@ -88,11 +124,17 @@ export const PinPad: React.FC<PinPadProps> = ({ onUnlock, onForgotPin }) => {
           if (!needsMigration() && !(await cryptoService.unlock(pin))) {
             setError("Invalid PIN.");
             setPin('');
+            setWait(pinWait());
             return;
           }
+          const pinIsRight = cryptoService.isUnlocked();
+          if (pinIsRight) clearPinAttempts();
           if (!(await onUnlock(pin, false))) {
-            setError("Invalid PIN.");
+            setError(pinIsRight ? 'Your records were not opened.' : 'Invalid PIN.');
             setPin('');
+            setWait(pinWait());
+          } else {
+            clearPinAttempts();
           }
         }
       } catch {
@@ -147,7 +189,8 @@ export const PinPad: React.FC<PinPadProps> = ({ onUnlock, onForgotPin }) => {
                 <p className="text-xs text-mutedText mb-2">Did you lose your data?</p>
                 <input 
                   type="file" 
-                  accept=".json"
+                  accept=".txt,.json,text/plain,application/json"
+                  aria-label="Backup file"
                   ref={fileInputRef}
                   onChange={(e) => void handleRestore(e)}
                   className="hidden" 
@@ -180,9 +223,9 @@ export const PinPad: React.FC<PinPadProps> = ({ onUnlock, onForgotPin }) => {
         ))}
       </div>
 
-      {error && (
+      {(waiting || error) && (
         <div role="alert" className="mb-6 text-danger font-medium text-center max-w-xs">
-          {error}
+          {waiting ? describeWait(wait) : error}
         </div>
       )}
 
@@ -217,6 +260,9 @@ export const PinPad: React.FC<PinPadProps> = ({ onUnlock, onForgotPin }) => {
         <button onClick={onForgotPin} className="mt-4 text-sm text-mutedText underline">
           Forgot your PIN?
         </button>
+      )}
+      {backupFile && (
+        <RestoreBackup file={backupFile} onRestored={onRestored} onClose={() => setBackupFile(null)} />
       )}
     </div>
   );

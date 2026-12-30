@@ -72,7 +72,7 @@ const Terms: React.FC<TermsProps> = ({ onBack }) => {
 
           <h4 className="text-lg font-medium text-gray-700 mt-4 mb-1">B. Data Loss and Recovery</h4>
           <p className="mb-2 text-gray-700 leading-relaxed">
-            We cannot recover your data. Because your data is stored only on your local device and is never transmitted to us, we cannot reset your PIN or reissue your recovery code. If you forget your PIN, your recovery code is the only way to regain access. A backup file opens only with the PIN or recovery code that was in use when you saved it. Data lost due to device failure, clearing of browser data/cache, or accidental deletion, without a backup, is permanently unrecoverable by Family Care Hub or its developers.
+            We cannot recover your data. Because your data is stored only on your local device and is never transmitted to us, we cannot reset your PIN or reissue your recovery code. If you forget your PIN, your recovery code is the only way to regain access. A backup file opens only with the password you chose for it, which we cannot recover. A backup made before version 1.5 opens with the PIN or recovery code that was in use when you saved it. Data lost due to device failure, clearing of browser data/cache, or accidental deletion, without a backup, is permanently unrecoverable by Family Care Hub or its developers.
           </p>
 
           <h4 className="text-lg font-medium text-gray-700 mt-4 mb-1">C. Backup Responsibility</h4>

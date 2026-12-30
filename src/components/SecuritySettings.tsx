@@ -1,48 +1,33 @@
 import React, { useState } from 'react';
 import { KeyRound, Loader2, Lock, ShieldCheck, Trash2 } from 'lucide-react';
 import { cryptoService } from '../services/cryptoService';
+import { clearPinAttempts, countPinAttempt, describeWait, pinProblem, pinWait } from '../services/pinRules';
 import { TextField } from './Field';
 import { Modal } from './Modal';
 
 interface SecuritySettingsProps {
-  onNewRecoveryCode: (code: string) => void;
+  /** Re-encrypts everything under this PIN and shows a new recovery code. */
+  onRekey: (pin: string) => Promise<void>;
   onLock: () => void;
   onErase: () => void;
 }
 
 type Task = 'pin' | 'recovery';
 
-export const SecuritySettings: React.FC<SecuritySettingsProps> = ({ onNewRecoveryCode, onLock, onErase }) => {
+export const SecuritySettings: React.FC<SecuritySettingsProps> = ({ onRekey, onLock, onErase }) => {
   const [task, setTask] = useState<Task | null>(null);
-  const [notice, setNotice] = useState('');
-
-  const open = (next: Task) => {
-    setNotice('');
-    setTask(next);
-  };
   const rowClass = 'w-full flex items-center gap-3 p-3 rounded-xl text-left font-medium text-mainText hover:bg-surface-hover transition-colors';
 
   return (
     <div className="bg-surface rounded-2xl p-6 shadow-sm border border-borderColor">
       <h2 className="text-lg font-bold text-mainText mb-2">PIN & Security</h2>
       <p className="text-sm text-mutedText mb-3">The app locks itself after 5 minutes without use.</p>
-      {notice && <p role="status" className="text-sm text-mainText mb-2">{notice}</p>}
       <button onClick={onLock} className={rowClass}><Lock className="w-5 h-5 text-mutedText" /> Lock Now</button>
-      <button onClick={() => open('pin')} className={rowClass}><KeyRound className="w-5 h-5 text-mutedText" /> Change PIN</button>
-      <button onClick={() => open('recovery')} className={rowClass}><ShieldCheck className="w-5 h-5 text-mutedText" /> Get a New Recovery Code</button>
+      <button onClick={() => setTask('pin')} className={rowClass}><KeyRound className="w-5 h-5 text-mutedText" /> Change PIN</button>
+      <button onClick={() => setTask('recovery')} className={rowClass}><ShieldCheck className="w-5 h-5 text-mutedText" /> Get a New Recovery Code</button>
       <button onClick={onErase} className={`${rowClass} text-danger!`}><Trash2 className="w-5 h-5" /> Erase All Data on This Device</button>
 
-      {task && (
-        <PinTask
-          task={task}
-          onClose={() => setTask(null)}
-          onPinChanged={() => {
-            setTask(null);
-            setNotice('PIN changed. Older backups still open with the old PIN, so save a new backup.');
-          }}
-          onNewRecoveryCode={onNewRecoveryCode}
-        />
-      )}
+      {task && <PinTask task={task} onClose={() => setTask(null)} onRekey={onRekey} />}
     </div>
   );
 };
@@ -50,11 +35,10 @@ export const SecuritySettings: React.FC<SecuritySettingsProps> = ({ onNewRecover
 interface PinTaskProps {
   task: Task;
   onClose: () => void;
-  onPinChanged: () => void;
-  onNewRecoveryCode: (code: string) => void;
+  onRekey: (pin: string) => Promise<void>;
 }
 
-const PinTask: React.FC<PinTaskProps> = ({ task, onClose, onPinChanged, onNewRecoveryCode }) => {
+const PinTask: React.FC<PinTaskProps> = ({ task, onClose, onRekey }) => {
   const [pins, setPins] = useState({ current: '', next: '', confirm: '' });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -76,18 +60,20 @@ const PinTask: React.FC<PinTaskProps> = ({ task, onClose, onPinChanged, onNewRec
     if (busy) return;
     setError('');
     if (task === 'pin') {
-      if (pins.next.length !== 6) return setError('The new PIN must be 6 digits.');
+      const problem = pinProblem(pins.next);
+      if (problem) return setError(problem);
       if (pins.next !== pins.confirm) return setError('The new PINs do not match.');
     }
+    if (pinWait() > 0) return setError(describeWait(pinWait()));
     setBusy(true);
     try {
+      countPinAttempt();
       if (!(await cryptoService.verifyPin(pins.current))) {
         setError('The current PIN is not correct.');
-      } else if (task === 'pin') {
-        await cryptoService.changePin(pins.next);
-        onPinChanged();
       } else {
-        onNewRecoveryCode(await cryptoService.regenerateRecoveryCode());
+        clearPinAttempts();
+        await onRekey(task === 'pin' ? pins.next : pins.current);
+        onClose();
       }
     } catch (err) {
       console.error('Security change failed', err);
@@ -100,11 +86,11 @@ const PinTask: React.FC<PinTaskProps> = ({ task, onClose, onPinChanged, onNewRec
   return (
     <Modal title={task === 'pin' ? 'Change PIN' : 'New Recovery Code'} onClose={onClose}>
       <form onSubmit={submit} className="space-y-4">
-        {task === 'recovery' && (
-          <p className="text-sm text-mutedText">
-            The new code replaces the old one on this device. Backups you already saved still use the old code.
-          </p>
-        )}
+        <p className="text-sm text-mutedText">
+          {task === 'pin' ? 'You will also get a new recovery code. ' : 'The new code replaces the old one. '}
+          Everything on this device is encrypted again with a new key, so keep the app open until it finishes.
+          Backups you already saved do not change. Delete old ones and make a new backup.
+        </p>
         {pinField('Current PIN', 'current')}
         {task === 'pin' && pinField('New PIN', 'next')}
         {task === 'pin' && pinField('Confirm New PIN', 'confirm')}

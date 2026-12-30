@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ShieldCheck, Copy, Download } from 'lucide-react';
+import { ShieldCheck, Copy } from 'lucide-react';
 import { useBackLayer } from '../useBackLayer';
 
 interface RecoveryCodeModalProps {
@@ -17,18 +17,6 @@ export const RecoveryCodeModal: React.FC<RecoveryCodeModalProps> = ({ code, onCo
   useBackLayer(() => {});
   const [saved, setSaved] = useState(false);
 
-  const handleDownload = () => {
-    const blob = new Blob([`Family Care Hub recovery code\n\n${code}\n`], { type: 'text/plain' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'FamilyCareHub_RecoveryCode.txt';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-  };
-
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-6">
       <div className="w-full max-w-md rounded-lg border border-borderColor bg-surface p-6">
@@ -39,7 +27,8 @@ export const RecoveryCodeModal: React.FC<RecoveryCodeModalProps> = ({ code, onCo
 
         <p className="mb-4 text-sm text-mutedText">
           This is the only way back into your data if you forget your PIN. We cannot
-          recover it for you. Store it somewhere safe and separate from this device.
+          recover it for you. Write it on paper or put it in a password manager. Do not
+          keep it in a note or file on this device. It replaces any earlier code.
         </p>
 
         <div className="mb-4 select-all rounded border border-borderColor bg-primary p-3 text-center font-mono text-sm tracking-wider text-mainText">
@@ -52,12 +41,6 @@ export const RecoveryCodeModal: React.FC<RecoveryCodeModalProps> = ({ code, onCo
             className="flex flex-1 items-center justify-center gap-2 rounded border border-borderColor py-2 text-sm text-mainText"
           >
             <Copy className="h-4 w-4" /> Copy
-          </button>
-          <button
-            onClick={handleDownload}
-            className="flex flex-1 items-center justify-center gap-2 rounded border border-borderColor py-2 text-sm text-mainText"
-          >
-            <Download className="h-4 w-4" /> Download
           </button>
         </div>
 

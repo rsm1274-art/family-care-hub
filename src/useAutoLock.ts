@@ -12,11 +12,10 @@ export const useAutoLock = (enabled: boolean, onIdle: () => void): void => {
   useEffect(() => {
     if (!enabled) return;
     let lastActive = Date.now();
-    let fired = false;
 
     const check = () => {
-      if (fired || Date.now() - lastActive < AUTO_LOCK_MS) return;
-      fired = true;
+      if (Date.now() - lastActive < AUTO_LOCK_MS) return;
+      lastActive = Date.now(); // tries again later if the app could not lock
       handleIdle();
     };
     const markActive = () => {

@@ -44,12 +44,24 @@ export const loadSecure = async <T>(key: string, fallback: T): Promise<T> => {
 export const sealSecure = async (value: unknown): Promise<string> =>
   cryptoService.encrypt(JSON.stringify(value));
 
-export const commitSealed = (key: string, sealed: string): void => {
-  localStorage.setItem(key, sealed);
+/**
+ * Writes every entry or none, in one step. Running out of space halfway would
+ * otherwise leave a person saved without their medications.
+ */
+export const commitAll = (entries: Record<string, string>): void => {
+  const previous = Object.keys(entries).map((key) => [key, localStorage.getItem(key)] as const);
+  try {
+    for (const [key, value] of Object.entries(entries)) localStorage.setItem(key, value);
+  } catch (e) {
+    // Clear first: the old values are certain to fit once the new ones are gone.
+    for (const [key] of previous) localStorage.removeItem(key);
+    for (const [key, value] of previous) if (value !== null) localStorage.setItem(key, value);
+    throw e;
+  }
 };
 
 export const saveSecure = async (key: string, value: unknown): Promise<void> => {
-  commitSealed(key, await sealSecure(value));
+  commitAll({ [key]: await sealSecure(value) });
 };
 
 /**

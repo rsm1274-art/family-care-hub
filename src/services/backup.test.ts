@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { buildBackup, parseBackup, restoreBackup } from './backup';
+import { buildBackup, isSealedBackup, parseBackup, restoreBackup, restoreSealedBackup, sealBackup } from './backup';
 import { cryptoService } from './cryptoService';
 import { clearPhotos, getPhotos, putPhotos } from './photoStore';
 import { loadSecure, saveSecure } from './secureStorage';
@@ -71,6 +71,40 @@ describe('backup', () => {
   it('refuses a backup whose photos are not encrypted entries', async () => {
     const file = JSON.stringify({ [STORAGE_KEY_PEOPLE]: '[]', fch_photos: { p1: 'junk' } });
     await expect(restoreBackup(file)).rejects.toThrow(/damaged/);
+  });
+
+  describe('with a password', () => {
+    const PASSWORD = 'copper lantern tuesday';
+    const makeFile = async () => {
+      await cryptoService.setupPin(PIN);
+      await saveSecure(STORAGE_KEY_PEOPLE, PEOPLE);
+      return JSON.parse(await sealBackup((await buildBackup([])).backup, PASSWORD));
+    };
+
+    it('needs only the password, and shows nothing a PIN could open', async () => {
+      const file = await makeFile();
+      expect(isSealedBackup(file)).toBe(true);
+      expect(JSON.stringify(file)).not.toMatch(/fch_vault|slots|wrappedDek/);
+      cryptoService.lock();
+      eraseAllData();
+
+      await restoreSealedBackup(file, PASSWORD);
+      expect(cryptoService.isUnlocked()).toBe(true);
+      expect(await loadSecure(STORAGE_KEY_PEOPLE, [])).toEqual(PEOPLE);
+      // If the app closes before a new PIN is chosen, the old one still works.
+      cryptoService.lock();
+      expect(await cryptoService.unlock(PIN)).toBe(true);
+    });
+
+    it('changes nothing when the password is wrong', async () => {
+      const file = await makeFile();
+      cryptoService.lock();
+      localStorage.setItem(STORAGE_KEY_PEOPLE, 'existing');
+      await expect(restoreSealedBackup(file, 'copper lantern monday')).rejects.toThrow(/did not open/);
+      expect(localStorage.getItem(STORAGE_KEY_PEOPLE)).toBe('existing');
+      expect(cryptoService.isUnlocked()).toBe(false);
+      expect(() => parseBackup(JSON.stringify(file))).toThrow(/password/);
+    });
   });
 
   it('ignores keys that do not belong to this app', () => {

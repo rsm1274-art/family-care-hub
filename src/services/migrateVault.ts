@@ -1,9 +1,8 @@
 import { fromBase64 } from './base64';
-import { generateDek, wrapDek, writeVault, readVault } from './vault';
-import { generateRecoveryCode, normalizeRecoveryCode } from './recoveryCode';
-import { cryptoService, sealWith, LEGACY_SALT_KEY, LEGACY_VALIDATION_KEY } from './cryptoService';
-import { isEncrypted } from './secureStorage';
-import type { VaultDescriptor } from './vaultTypes';
+import { generateDek, readVault } from './vault';
+import { createVault, cryptoService, sealWith, LEGACY_SALT_KEY, LEGACY_VALIDATION_KEY } from './cryptoService';
+import { commitAll, isEncrypted } from './secureStorage';
+import { VAULT_STORAGE_KEY } from './vaultTypes';
 
 export const needsMigration = (): boolean =>
   !!localStorage.getItem(LEGACY_VALIDATION_KEY) && readVault()?.slots.pin === undefined;
@@ -62,22 +61,14 @@ export const migrateToV2 = async (pin: string, recordKeys: string[]): Promise<st
 
   // Phase 2: build the new vault.
   const dek = await generateDek();
-  const recoveryCode = generateRecoveryCode();
-  const descriptor: VaultDescriptor = {
-    v: 2,
-    slots: {
-      pin: await wrapDek(dek, pin),
-      recovery: await wrapDek(dek, normalizeRecoveryCode(recoveryCode)),
-    },
-  };
+  const { descriptor, recoveryCode } = await createVault(dek, pin);
 
-  const sealed = new Map<string, string>();
-  for (const [key, value] of plaintext) sealed.set(key, await sealWith(dek, value));
+  const entries: Record<string, string> = { [VAULT_STORAGE_KEY]: JSON.stringify(descriptor) };
+  for (const [key, value] of plaintext) entries[key] = await sealWith(dek, value);
 
   // Phase 3: commit. No awaits between these writes, so closing the tab cannot
   // land between the new vault and the records sealed under it.
-  writeVault(descriptor);
-  for (const [key, value] of sealed) localStorage.setItem(key, value);
+  commitAll(entries);
   localStorage.removeItem(LEGACY_VALIDATION_KEY);
   localStorage.removeItem(LEGACY_SALT_KEY);
 

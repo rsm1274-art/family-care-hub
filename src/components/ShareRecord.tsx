@@ -2,10 +2,12 @@ import React, { useState } from 'react';
 import { Loader2, Lock, Send } from 'lucide-react';
 import type { Bundle, Records } from '../services/sharedRecord';
 import { bundleFor } from '../services/sharedRecord';
-import { MIN_PASSWORD_LENGTH, passwordProblem, sealShare } from '../services/shareFile';
+import { MIN_PASSWORD_LENGTH, passwordProblem } from '../services/passwordFile';
+import { sealShare } from '../services/shareFile';
 import { downloadOrShareFile } from '../services/shareExport';
-import { Field, inputClass, TextField } from './Field';
+import { Field, inputClass } from './Field';
 import { Modal } from './Modal';
+import { PasswordField } from './PasswordField';
 
 interface ShareRecordProps {
   records: Records;
@@ -41,7 +43,7 @@ export const ShareRecord: React.FC<ShareRecordProps> = ({ records, personId, onC
 
   const create = async (e: React.FormEvent) => {
     e.preventDefault();
-    const problem = passwordProblem(password, person);
+    const problem = passwordProblem(password, [person.name]);
     setError(problem ?? '');
     if (problem || busy) return;
     setBusy(true);
@@ -116,13 +118,10 @@ export const ShareRecord: React.FC<ShareRecordProps> = ({ records, personId, onC
             {missing} photo(s) could not be loaded and will not be included. Lock and unlock the app to try again.
           </p>
         )}
-        <TextField
+        <PasswordField
           label="Password for this file"
           value={password}
-          onChange={(e) => { setPassword(e.target.value); setError(''); }}
-          autoCapitalize="none"
-          autoCorrect="off"
-          spellCheck={false}
+          onChange={(value) => { setPassword(value); setError(''); }}
           placeholder="Three or four unrelated words"
         />
         <p className="text-xs text-mutedText">

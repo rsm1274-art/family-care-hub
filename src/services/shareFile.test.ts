@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import type { Person } from '../types';
 import type { Bundle } from './sharedRecord';
-import { isSealedShare, openShare, passwordProblem, sealShare, ShareFileError } from './shareFile';
+import { PasswordFileError, passwordProblem } from './passwordFile';
+import { isSealedShare, openShare, sealShare } from './shareFile';
 import { deriveKek } from './vault';
 import { toBase64 } from './base64';
 
@@ -38,13 +39,13 @@ describe('share files', () => {
     expect(bundle.medications[0]).toMatchObject({ name: 'Lisinopril', labelPhotoData: 'aGVsbG8=' });
     expect(bundle.medications[0].labelPhotoId).toBeUndefined();
     expect(Number.isNaN(Date.parse(sharedAt))).toBe(false);
-    await expect(openShare(file, 'copper lantern tuesday')).rejects.toThrow(ShareFileError);
+    await expect(openShare(file, 'copper lantern tuesday')).rejects.toThrow(PasswordFileError);
   });
 
   it('refuse altered data and doctored settings', async () => {
     const file = JSON.parse(await sealShare(BUNDLE, PASSWORD));
     const flipped = (file.data[0] === 'A' ? 'B' : 'A') + file.data.slice(1);
-    await expect(openShare({ ...file, data: flipped }, PASSWORD)).rejects.toThrow(ShareFileError);
+    await expect(openShare({ ...file, data: flipped }, PASSWORD)).rejects.toThrow(PasswordFileError);
     await expect(openShare({ ...file, iterations: 1e12 }, PASSWORD)).rejects.toThrow(/damaged/);
     await expect(openShare({ ...file, iterations: 1 }, PASSWORD)).rejects.toThrow(/damaged/);
     await expect(openShare({ ...file, version: 3 }, PASSWORD)).rejects.toThrow(/newer version/);
@@ -62,10 +63,10 @@ describe('share files', () => {
 });
 
 describe('passwordProblem', () => {
-  it.each(['short', '1950-01-01 1234', 'aaaaaaaaaaaaaa', 'robertsmith1950', '      abc      '])('refuses %j', (password) => {
-    expect(passwordProblem(password, DAD)).not.toBeNull();
+  it.each(['short', '1950-01-01 1234', 'aaaaaaaaaaaaaa', 'robertsmith1950', '      abc      ', 'password1234', 'Qwerty-12345'])('refuses %j', (password) => {
+    expect(passwordProblem(password, [DAD.name])).not.toBeNull();
   });
   it('accepts a few unrelated words', () => {
-    expect(passwordProblem(PASSWORD, DAD)).toBeNull();
+    expect(passwordProblem(PASSWORD, [DAD.name])).toBeNull();
   });
 });
